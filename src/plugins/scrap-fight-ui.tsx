@@ -1,0 +1,625 @@
+import ReactEcs, { UiEntity } from '@dcl/sdk/react-ecs'
+import { engine, UiCanvasInformation } from '@dcl/sdk/ecs'
+import { FightLabel as Label } from '../fight-label'
+import { scrapFightOpponentName } from './scrap-fight'
+import { Color4 } from '@dcl/sdk/math'
+import { UI, panelBg } from '../ui-kit'
+import {
+  canReachScrapDrink,
+  requestScrapDrink,
+  scrapDrinkOffer,
+  scrapFightHud,
+  scrapContactCall,
+  scrapVictoryStats,
+  scrapUiDodge,
+  scrapUiBreakaway,
+  scrapUiGuard,
+  scrapUiPunchStart,
+  scrapUiQuit,
+  type ScrapVerdictKind,
+} from './scrap-fight'
+import { scrapResultBanner } from '@shared/scrap-result'
+import { VICTORY_CARD_MS, VICTORY_KO_MS, VICTORY_TITLE_MS, victoryRank } from '@shared/pit-victory'
+import { getPlayer } from '@dcl/sdk/players'
+import { LANDLORD_LAST_STAND_HP, LANDLORD_PHASE_CALL, LANDLORD_RETURN_HP } from '@shared/pit-boss'
+import { LAST_RESORT_SHOTS, resortLandlordStage, showdownDeadline } from '@shared/pit-last-resort'
+import { type ScrapCue } from '@shared/scrap-fight'
+import { SCRAP_BAR } from '@shared/scrap-bar'
+import { SCRAP_DRINK_KEY, SCRAP_LEAVE_KEY, scrapLegendAlpha } from '@shared/scrap-controls'
+import type { ScrapHookSide } from '@shared/scrap-moves'
+import { controlLegend, gameBar, roundTouchBackground, setHudScale, touchButton } from './scrap-hud-kit'
+import { scrapTouchControls } from './scrap-platform'
+import type { ScrapIntroCard } from '@shared/scrap-show'
+import { lastResortView, requestResortShot } from '../last-resort'
+import { drinkPickupHud, pickupGuides } from '../pickup-ui'
+import { floorPistolOffer } from '../crowd'
+
+const RED = Color4.create(1, 0.2, 0.12, 1)
+const ORANGE = Color4.create(1, 0.6, 0.16, 1)
+const BLUE = Color4.create(0.35, 0.74, 1, 1)
+const GREEN = Color4.create(0.35, 1, 0.48, 1)
+const CLOCK_W = 132
+let K = 1
+const px = (value: number) => Math.round(value * K)
+
+type Hud = ReturnType<typeof scrapFightHud>
+
+function canvasSize() {
+  const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
+  return { width: canvas?.width || 1280, height: canvas?.height || 720 }
+}
+
+function boutClock(ms: number | null, touch = false) {
+  if (ms === null) return null
+  const seconds = Math.ceil(ms / 1000)
+  const urgent = seconds <= 15
+  const beat = urgent ? 1 + .08 * Math.abs(Math.sin(Date.now() / 160)) : 1
+  const width = Math.round((touch ? 92 : px(CLOCK_W)) * beat)
+  const height = Math.round((touch ? 38 : px(54)) * beat)
+  return (
+    <UiEntity uiTransform={{
+      positionType: 'absolute', position: { top: touch ? 4 : px(14), left: '50%' }, margin: { left: -width / 2 },
+      width, height, alignItems: 'center', justifyContent: 'center', pointerFilter: 'none'
+    }} uiBackground={panelBg(urgent ? Color4.create(.42, .05, .04, .94) : UI.gameplay)}>
+      <Label value={`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}
+        fontSize={touch ? 26 : px(38)} color={urgent ? UI.text : seconds <= 30 ? ORANGE : UI.text} />
+    </UiEntity>
+  )
+}
+
+function lastResortHud(now: number, ms: number | null, touch: boolean) {
+  const { showdown, aimed, shotAt, shotLanded } = lastResortView()
+  if (!showdown) return null
+  const allyLive = showdown.revealedAt !== null && now >= showdown.revealedAt
+  const stage = resortLandlordStage(showdown, now)
+  const landlord = {
+    rush: 'Landlord rushing', down: 'Landlord splashed', rising: 'Landlord shaking it off',
+    back: 'Landlord back up', out: 'Landlord soaked'
+  }[stage]
+  const ally = showdown.allyHit ? 'Ally soaked' : allyLive ? 'SPRAY HIS ALLY FIRST' : 'Your first spray draws out his ally.'
+  const allyHint = !showdown.allyHit && (allyLive ? 'He’s about to spray back.' : 'Spray the ally before he sprays back.')
+  const time = Math.max(0, showdownDeadline(showdown, now) - now)
+  const cross = aimed ? UI.warn : UI.text
+  const justFired = shotAt > 0 && now - shotAt < 450
+  const shotsLeft = LAST_RESORT_SHOTS - showdown.shots
+  const cardWidth = touch ? Math.min(322, canvasSize().width - 24) : 440
+  const sprayGreen = Color4.create(.58, 1, .29, 1)
+  return (
+    <UiEntity uiTransform={{
+      positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%', pointerFilter: 'none'
+    }}>
+      {boutClock(ms, touch)}
+      {pickupGuides(now, touch)}
+      <UiEntity uiTransform={{
+        positionType: 'absolute', position: { top: touch ? 58 : 82, left: '50%' }, margin: { left: -cardWidth / 2 },
+        width: cardWidth, padding: { top: 8, bottom: 8 }, alignItems: 'center', justifyContent: 'center',
+        flexDirection: 'column', pointerFilter: 'none'
+      }} uiBackground={panelBg(Color4.create(.08, .043, .026, .92))}>
+        <Label value="LAST RESORT" fontSize={touch ? 20 : 30} color={sprayGreen} />
+        <Label value={landlord} fontSize={touch ? 15 : 20} color={stage === 'back' ? UI.warn : UI.text} />
+        <Label value={ally} fontSize={allyLive && !showdown.allyHit ? (touch ? 20 : 28) : (touch ? 15 : 20)}
+          color={showdown.allyHit ? sprayGreen : allyLive ? UI.warn : UI.text} />
+        {allyHint && <Label value={allyHint} fontSize={touch ? 15 : 18} color={allyLive ? UI.text : UI.textDim} />}
+        <Label value={`${(time / 1000).toFixed(1)} s`} fontSize={22} color={time < 1500 ? RED : ORANGE} />
+      </UiEntity>
+      <UiEntity uiTransform={{
+        positionType: 'absolute', position: { top: '50%', left: '50%' },
+        margin: { left: -14, top: -14 }, width: 28, height: 28,
+        justifyContent: 'center', alignItems: 'center', pointerFilter: 'none'
+      }}>
+        <UiEntity uiTransform={{ width: 22, height: 2 }} uiBackground={{ color: cross }} />
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 3, left: 13 }, width: 2, height: 22 }}
+          uiBackground={{ color: cross }} />
+      </UiEntity>
+      {justFired ? <Label value={shotLanded ? 'SPLASH!' : 'MISS'} fontSize={30} color={shotLanded ? sprayGreen : RED}
+        textAlign="middle-center"
+        uiTransform={{ positionType: 'absolute', position: { top: '55%', left: '50%' }, margin: { left: -70 }, width: 140, height: 38 }} /> : null}
+      <UiEntity uiTransform={{
+        positionType: 'absolute', position: touch ? { bottom: '40%', right: 16 } : { bottom: 60, left: '50%' },
+        margin: touch ? undefined : { left: -125 },
+        width: touch ? 136 : 250, height: touch ? 136 : 86,
+        flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        pointerFilter: touch ? 'block' : 'none'
+      }} uiBackground={touch ? roundTouchBackground : panelBg(UI.gameplay)} onMouseDown={touch ? requestResortShot : undefined}>
+        <UiEntity uiTransform={{ width: touch ? 88 : 170, height: 13, flexDirection: 'row', justifyContent: 'space-between', pointerFilter: 'none' }}>
+          {Array.from({ length: LAST_RESORT_SHOTS }, (_, i) =>
+            <UiEntity key={i} uiTransform={{ width: touch ? 9 : 18, height: 10, pointerFilter: 'none' }}
+              uiBackground={panelBg(i < shotsLeft ? sprayGreen : Color4.create(.27, .21, .18, .94))} />)}
+        </UiEntity>
+        <Label value={touch ? 'SPRAY' : `${shotsLeft} / ${LAST_RESORT_SHOTS}`} fontSize={touch ? 29 : 28}
+          color={touch ? sprayGreen : shotsLeft < 3 ? ORANGE : UI.text} uiTransform={{ pointerFilter: 'none' }} />
+        <Label value={touch ? 'Drag to aim' : 'Click or press E to spray'} fontSize={touch ? 14 : 16} color={UI.textDim}
+          uiTransform={{ pointerFilter: 'none' }} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+function verdictColor(kind: ScrapVerdictKind, alpha: number): Color4 {
+  if (kind === 'hit') return Color4.create(1, 0.3, 0.18, alpha)
+  if (kind === 'close') return Color4.create(1, 0.68, 0.25, alpha)
+  if (kind === 'hurt') return Color4.create(1, 0.36, 0.3, alpha)
+  if (kind === 'dodge') return Color4.create(0.5, 0.82, 1, alpha)
+  if (kind === 'miss') return Color4.create(0.85, 0.87, 0.92, alpha)
+  return Color4.create(1, 1, 1, alpha)
+}
+
+function cueColor(cue: ScrapCue): Color4 {
+  if (cue === 'now') return GREEN
+  if (cue === 'close') return ORANGE
+  if (cue === 'incoming') return BLUE
+  return UI.textDim
+}
+
+function knockdownPips(s: Hud, width: number) {
+  if (!s.bossFight || !s.knockdownsToFinish) return null
+  const call = LANDLORD_PHASE_CALL[s.phase]
+  return (
+    <UiEntity uiTransform={{
+      width, height: px(24), margin: { top: 5 }, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center',
+      pointerFilter: 'none'
+    }}>
+      {call ? <Label value={call} fontSize={px(16)} color={RED} uiTransform={{ height: px(22), margin: { right: 12 } }} /> : null}
+      <Label value="KNOCKDOWNS" fontSize={px(15)} color={UI.textDim} uiTransform={{ height: px(22), margin: { right: 8 } }} />
+      {Array.from({ length: s.knockdownsToFinish }, (_, i) => (
+        <UiEntity key={`kd-${i}`} uiTransform={{ width: px(26), height: px(18), margin: { left: 5 }, pointerFilter: 'none' }}
+          uiBackground={panelBg(i < s.knockdowns ? ORANGE : Color4.create(1, 1, 1, .16))} />
+      ))}
+    </UiEntity>
+  )
+}
+
+function roundLabel(s: Hud): string {
+  if (!s.bossFight) return ''
+  return s.theirMax === LANDLORD_LAST_STAND_HP ? ' · LAST STAND' : s.theirMax === LANDLORD_RETURN_HP ? ' · ROUND 2' : ' · ROUND 1'
+}
+
+function topMeters(s: Hud, nowMs: number, touch: boolean) {
+  const viewport = canvasSize().width
+  const gap = (touch ? 92 : px(CLOCK_W)) + 28
+  const width = touch ? Math.max(105, Math.min(210, Math.floor((viewport - gap - 24) / 2)))
+    : Math.max(SCRAP_BAR.width, Math.min(px(430), Math.floor((viewport - gap - px(380)) / 2)))
+  const rowWidth = width * 2 + gap
+  const tiredBeat = .55 + .45 * Math.abs(Math.sin(nowMs / 170))
+  return (
+    <UiEntity key="scrap-top" uiTransform={{
+      positionType: 'absolute', position: { top: touch ? 2 : px(10), left: '50%' }, margin: { left: -Math.round(rowWidth / 2) },
+      width: rowWidth, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', pointerFilter: 'none'
+    }}>
+      <UiEntity uiTransform={{ width, flexDirection: 'column', pointerFilter: 'none' }}>
+        {gameBar({ id: 'you', label: 'YOU', family: 'you', value: s.yourHp, max: s.yourMax, chip: s.yourChip, large: true, width, nowMs })}
+        <UiEntity uiTransform={{ width, margin: { top: 4 }, pointerFilter: 'none' }}>
+          {gameBar({ id: 'stamina', label: s.tired ? 'OUT OF BREATH' : 'STAMINA', family: 'stamina', value: s.stamina, max: s.staminaMax, width, nowMs })}
+        </UiEntity>
+        {s.tired ? <Label value="STOP PUNCHING · CATCH YOUR BREATH" fontSize={touch ? 13 : px(17)}
+          color={Color4.create(1, .45, .3, tiredBeat)} uiTransform={{ height: px(24), margin: { top: 3 } }} /> : null}
+      </UiEntity>
+      <UiEntity uiTransform={{ width, flexDirection: 'column', alignItems: 'flex-end', pointerFilter: 'none' }}>
+        {gameBar({
+          id: 'them', label: scrapFightOpponentName().toUpperCase() + roundLabel(s), family: 'them', value: s.theirHp, max: s.theirMax,
+          chip: s.theirChip, large: true, mirror: true, width, nowMs,
+        })}
+        {knockdownPips(s, width)}
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+function comboBanner(name: string, life: number) {
+  if (!name || life <= 0) return null
+  const alpha = Math.min(1, life * 2.2)
+  return (
+    <UiEntity
+      key="combo-name"
+      uiTransform={{
+        positionType: 'absolute', position: { top: '27%', left: '50%' }, margin: { left: -px(260) }, width: px(520),
+        justifyContent: 'center', alignItems: 'center', pointerFilter: 'none',
+      }}
+    >
+      <Label value={name} fontSize={px(48)} color={Color4.create(1, 0.84, 0.3, alpha)} />
+    </UiEntity>
+  )
+}
+
+function contactCallView(nowMs: number, touch: boolean) {
+  const call = scrapContactCall(nowMs)
+  if (!call) return null
+  const age = nowMs - call.at
+  const alpha = Math.max(0, Math.min(1, 1 - (age - 500) / 400))
+  if (call.block) {
+    const perfect = call.block === 'perfect'
+    return (
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { top: '30%', left: 0 }, width: '100%',
+        flexDirection: 'column', alignItems: 'center', pointerFilter: 'none' }}>
+        <UiEntity uiTransform={{ maxWidth: '94%', padding: { top: 5, bottom: 5, left: 14, right: 14 },
+          flexDirection: 'column', alignItems: 'center', pointerFilter: 'none' }}
+          uiBackground={panelBg(Color4.create(.045, .16, .21, .94 * alpha))}>
+          <Label value={call.text} fontSize={touch ? 22 : px(34)} color={Color4.create(.66, .89, 1, alpha)} />
+          <Label value={perfect ? 'NO HEALTH LOST' : 'REDUCED DAMAGE'} fontSize={touch ? 13 : px(16)}
+            color={Color4.create(.9, .95, 1, alpha)} />
+        </UiEntity>
+      </UiEntity>
+    )
+  }
+  const flash = Math.max(0, 1 - age / 320)
+  const size = touch ? 34 : px(54)
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%',
+      pointerFilter: 'none' }} uiBackground={{ color: Color4.create(.8, 0, 0, .28 * flash) }}>
+      {call.side !== 0 ? (
+        <UiEntity uiTransform={{ positionType: 'absolute', position: call.side > 0 ? { top: 0, right: 0 } : { top: 0, left: 0 },
+          width: '22%', height: '100%', pointerFilter: 'none' }}
+          uiBackground={{ color: Color4.create(.9, .05, .03, .5 * flash) }} />
+      ) : null}
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { top: '30%', left: 0 }, width: '100%',
+        flexDirection: 'column', alignItems: 'center', pointerFilter: 'none' }}>
+        <UiEntity uiTransform={{ height: Math.round(size * 1.5), padding: { left: 22, right: 22 }, alignItems: 'center',
+          justifyContent: 'center', pointerFilter: 'none' }} uiBackground={panelBg(Color4.create(.5, .03, .02, .9 * alpha))}>
+          <Label value={call.text} fontSize={size} color={Color4.create(1, 1, 1, alpha)} />
+        </UiEntity>
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+function pistolCall(nowMs: number, touch: boolean) {
+  const pistol = floorPistolOffer()
+  if (!pistol) return null
+  const tint = Color4.create(.6, 1, .31, 1)
+  const beat = 1 + .05 * Math.abs(Math.sin(nowMs / 170))
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: touch ? '20%' : px(84), left: 0 }, width: '100%',
+      flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none' }}>
+      <UiEntity uiTransform={{ height: Math.round((touch ? 54 : px(56)) * beat), padding: { left: 14, right: 18 },
+        flexDirection: 'row', alignItems: 'center', pointerFilter: 'none' }} uiBackground={panelBg(Color4.create(.07, .05, .04, .92))}>
+        {pistol.inReach && !touch ? (
+          <UiEntity uiTransform={{ height: px(38), minWidth: px(38), margin: { right: 10 }, alignItems: 'center',
+            justifyContent: 'center', pointerFilter: 'none' }} uiBackground={panelBg(tint)}>
+            <Label value="E" fontSize={px(24)} color={Color4.create(.05, .04, .04, 1)} />
+          </UiEntity>
+        ) : null}
+        <Label value={!pistol.inReach ? 'LAST RESORT · WALK TO THE GREEN LIGHT' : touch ? 'TAP THE WATER PISTOL' : 'GRAB THE WATER PISTOL'}
+          fontSize={touch ? 20 : px(26)} color={tint} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+function drinkCall(nowMs: number, touch: boolean) {
+  const offer = scrapDrinkOffer()
+  if (!offer) return pistolCall(nowMs, touch)
+  const beer = offer.kind === 'beer'
+  const tint = beer ? Color4.create(1, .75, .31, 1) : Color4.create(.51, .87, 1, 1)
+  if (!canReachScrapDrink()) return null
+  const beat = 1 + .05 * Math.abs(Math.sin(nowMs / 170))
+  return (
+    <UiEntity uiTransform={{
+      positionType: 'absolute', position: { bottom: touch ? '20%' : px(84), left: 0 }, width: '100%',
+      flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none'
+    }}>
+      <UiEntity onMouseDown={touch ? () => requestScrapDrink(offer) : undefined} uiTransform={{
+        height: Math.round((touch ? 54 : px(56)) * beat), padding: { left: 14, right: 18 }, flexDirection: 'row', alignItems: 'center',
+        pointerFilter: touch ? 'block' : 'none'
+      }} uiBackground={panelBg(Color4.create(.07, .05, .04, .92))}>
+        <UiEntity uiTransform={{ width: touch ? 40 : px(42), height: touch ? 40 : px(42), margin: { right: 10 }, pointerFilter: 'none' }}
+          uiBackground={{ texture: { src: `images/pickup-${offer.kind}.png` }, textureMode: 'stretch', color: Color4.White() }} />
+        {!touch ? (
+          <UiEntity uiTransform={{ height: px(38), minWidth: px(38), margin: { right: 10 }, alignItems: 'center',
+            justifyContent: 'center', pointerFilter: 'none' }} uiBackground={panelBg(tint)}>
+            <Label value={SCRAP_DRINK_KEY} fontSize={px(18)} color={Color4.create(.05, .04, .04, 1)}
+              uiTransform={{ padding: { left: 5, right: 5 } }} />
+          </UiEntity>
+        ) : null}
+        <Label value={beer ? 'DRINK BEER' : 'DRINK ENERGY'} fontSize={touch ? 20 : px(26)} color={tint}
+          uiTransform={{ pointerFilter: 'none' }} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+function introCardView(card: ScrapIntroCard, alpha: number, touch: boolean) {
+  const white = Color4.create(1, 1, 1, alpha)
+  return (
+    <UiEntity
+      key="scrap-intro"
+      uiTransform={{
+        positionType: 'absolute', position: { top: '20%', left: 0 }, width: '100%',
+        flexDirection: 'column', alignItems: 'center', pointerFilter: 'none',
+      }}
+    >
+      <Label value={card.headline} fontSize={touch ? 52 : px(76)} color={white} uiTransform={{ height: touch ? 62 : px(90) }} />
+    </UiEntity>
+  )
+}
+
+function bigCall(text: string, tint: Color4, top: `${number}%`, size: number, solid = false) {
+  const width = Math.min(canvasSize().width - 40, Math.max(360, text.length * size * .62 + 70))
+  return (
+    <UiEntity uiTransform={{
+      positionType: 'absolute', position: { top, left: '50%' }, margin: { left: -width / 2 }, width,
+      height: Math.round(size * 1.55), justifyContent: 'center', alignItems: 'center', pointerFilter: 'none'
+    }} uiBackground={solid ? panelBg(tint) : undefined}>
+      <Label value={text} fontSize={size} color={solid ? UI.text : tint} />
+    </UiEntity>
+  )
+}
+
+function phaseCall(s: Hud) {
+  const call = LANDLORD_PHASE_CALL[s.phase]
+  if (!call || s.phaseAgeMs <= 0 || s.phaseAgeMs > 2600) return null
+  const alpha = Math.min(1, s.phaseAgeMs / 180, (2600 - s.phaseAgeMs) / 500)
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%',
+      pointerFilter: 'none' }} uiBackground={{ color: Color4.create(.6, 0, 0, .2 * alpha) }}>
+      {bigCall(call, Color4.create(1, .22, .14, alpha), '30%', scrapTouchControls() ? 46 : px(70))}
+    </UiEntity>
+  )
+}
+
+function patternHint(s: Hud, touch: boolean) {
+  if (!s.bossFight || !s.patternRead || s.knockdowns > s.phase) return null
+  const age = s.phase === 0 ? s.fightMs : s.phaseAgeMs - 2600
+  const life = 6500
+  if (age < 0 || age > life) return null
+  const alpha = Math.min(1, (life - age) / 600)
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: touch ? 150 : '19%', left: 0 }, width: '100%',
+      flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none' }}>
+      <UiEntity uiTransform={{ maxWidth: '94%', padding: { top: 5, bottom: 5, left: 14, right: 14 }, pointerFilter: 'none' }}
+        uiBackground={panelBg(Color4.create(.06, .04, .035, .86 * alpha))}>
+        <Label value={`HIS PATTERN  ·  ${s.patternRead.toUpperCase()}`} fontSize={touch ? 13 : px(19)}
+          color={Color4.create(1, .92, .78, alpha)} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+function instructionText(raw: string, touch: boolean): string {
+  if (raw === 'HOLD SHIFT') return touch ? 'HOLD BLOCK' : 'BLOCK  ·  HOLD SHIFT'
+  if (raw === 'FINISH') return touch ? 'TAP FINISH' : 'TAP E TO FINISH'
+  if (raw === 'GROUND KICK') return touch ? 'TAP KICK' : 'TAP E TO KICK'
+  if (raw === 'FOLLOW WITH HOOK') return touch ? 'TAP A HOOK' : 'PRESS 1 OR 2 TO COMBO'
+  if (raw === 'FOLLOW WITH PUNCH') return touch ? 'TAP PUNCH TO COMBO' : 'TAP F TO COMBO'
+  if (raw === 'DODGE') return touch ? 'DODGE!' : 'DODGE  ·  A or D'
+  if (raw === 'HIT NOW') return 'PUNCH NOW'
+  if (raw === 'COUNTER') return 'COUNTER  ·  PUNCH NOW'
+  return raw
+}
+
+function hookButton(side: ScrapHookSide) {
+  return (
+    <UiEntity key={side} uiTransform={{ width: 80, height: 48, margin: 4, justifyContent: 'center',
+      alignItems: 'center', pointerFilter: 'block' }} uiBackground={panelBg(UI.gameplay)}
+      onMouseDown={() => scrapUiPunchStart(side === 'left' ? 'left_hook' : 'right_hook')}>
+      <Label value={side === 'left' ? 'L HOOK' : 'R HOOK'} fontSize={16} color={UI.text}
+        uiTransform={{ pointerFilter: 'none' }} />
+    </UiEntity>
+  )
+}
+
+function touchPad(s: Hud) {
+  const width = canvasSize().width
+  const narrow = width < 620
+  const quick = narrow ? 76 : 100
+  const punch = narrow ? 104 : 136
+  return (
+    <UiEntity key="scrap-touch" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 },
+      width: '100%', height: '100%', pointerFilter: 'none' }}>
+      {s.bossFight ? (
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 46, left: '50%' }, margin: { left: -56 },
+          width: 112, height: 44, justifyContent: 'center', alignItems: 'center', pointerFilter: 'block' }}
+          uiBackground={panelBg(s.breakaway ? Color4.create(.045, .16, .21, .94) : UI.gameplay)}
+          onMouseDown={scrapUiBreakaway}>
+          <Label value={s.breakaway ? 'FACE HIM' : 'BREAK AWAY'} fontSize={16} color={UI.text}
+            uiTransform={{ pointerFilter: 'none' }} />
+        </UiEntity>
+      ) : null}
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: '43%', left: 14 }, flexDirection: 'column',
+        pointerFilter: 'none' }}>
+        {touchButton('t-dodge', 'DODGE', narrow ? 76 : 100, scrapUiDodge)}
+        {touchButton('t-guard', 'BLOCK', narrow ? 92 : 124, () => scrapUiGuard(true), () => scrapUiGuard(false))}
+      </UiEntity>
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: '43%', right: 14 },
+        width: narrow ? (quick + 14) * 2 : (quick + 14) * 2 + punch + 14,
+        flexDirection: 'column', alignItems: 'flex-end', pointerFilter: 'none' }}>
+        <UiEntity uiTransform={{ width: '100%', flexDirection: 'row', flexWrap: 'wrap',
+          justifyContent: 'flex-end', alignItems: 'flex-end', pointerFilter: 'none' }}>
+          {touchButton('t-kick', s.instruction.includes('FINISH') ? 'FINISH' : 'KICK', quick, () => scrapUiPunchStart('front_kick'))}
+          {touchButton('t-upper', 'HEAVY', quick, () => scrapUiPunchStart('uppercut'))}
+          {touchButton('t-punch', 'PUNCH', punch, () => scrapUiPunchStart())}
+        </UiEntity>
+        <UiEntity uiTransform={{ flexDirection: 'row', pointerFilter: 'none' }}>
+          {hookButton('left')}
+          {hookButton('right')}
+        </UiEntity>
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+function stat(label: string, value: string) {
+  return (
+    <UiEntity uiTransform={{ flexDirection: 'column', alignItems: 'center', margin: { left: px(22), right: px(22) }, pointerFilter: 'none' }}>
+      <Label value={value} fontSize={px(44)} color={UI.text} uiTransform={{ height: px(54) }} />
+      <Label value={label} fontSize={px(17)} color={UI.textDim} uiTransform={{ height: px(24) }} />
+    </UiEntity>
+  )
+}
+
+function victoryView(age: number, kicker: string | undefined) {
+  if (age < VICTORY_KO_MS) {
+    const alpha = Math.min(1, age / 140, (VICTORY_KO_MS - age) / 350)
+    const pop = 1 + .5 * Math.max(0, 1 - age / 260)
+    return (
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%',
+        flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', pointerFilter: 'none' }}
+        uiBackground={{ color: Color4.create(1, 1, 1, .5 * Math.max(0, 1 - age / 200)) }}>
+        <Label value="KNOCKOUT" fontSize={Math.round(px(120) * pop)} color={Color4.create(1, .84, .3, alpha)}
+          uiTransform={{ height: px(150) }} />
+        <Label value="THE LANDLORD IS DOWN" fontSize={px(34)} color={Color4.create(1, 1, 1, alpha)}
+          uiTransform={{ height: px(46), margin: { bottom: px(70) } }} />
+      </UiEntity>
+    )
+  }
+  if (age < VICTORY_TITLE_MS) return null
+  const stats = scrapVictoryStats()
+  const name = getPlayer()?.name || ''
+  const time = `${Math.floor(stats.seconds / 60)}:${String(stats.seconds % 60).padStart(2, '0')}`
+  const card = age >= VICTORY_CARD_MS
+  const rise = Math.min(1, (age - VICTORY_TITLE_MS) / 300)
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 0, bottom: card ? '6%' : '9%' }, width: '100%',
+      flexDirection: 'column', alignItems: 'center', pointerFilter: 'none' }}>
+      <Label value="YOU BEAT THE LANDLORD" fontSize={Math.round(px(card ? 56 : 88) * (.7 + .3 * rise))} color={UI.warn}
+        uiTransform={{ height: px(card ? 70 : 108) }} />
+      {name ? <Label value={name.toUpperCase()} fontSize={px(card ? 24 : 34)} color={UI.text} uiTransform={{ height: px(card ? 32 : 44) }} /> : null}
+      {kicker && !card ? <Label value={kicker} fontSize={px(24)} color={UI.text} /> : null}
+      {card ? (
+        <UiEntity uiTransform={{ margin: { top: px(12) }, padding: { top: px(14), bottom: px(14), left: px(20), right: px(20) },
+          flexDirection: 'column', alignItems: 'center', pointerFilter: 'none' }}
+          uiBackground={panelBg(Color4.create(.06, .04, .035, .9))}>
+          <Label value={victoryRank(stats.seconds, stats.drinks)} fontSize={px(40)} color={GREEN} uiTransform={{ height: px(52) }} />
+          <UiEntity uiTransform={{ flexDirection: 'row', margin: { top: px(6) }, pointerFilter: 'none' }}>
+            {stat('TIME', time)}
+            {stat('HITS LANDED', String(stats.hits))}
+            {stat('KICKS ON THE FLOOR', String(stats.kicks))}
+            {stat('DRINKS', String(stats.drinks))}
+          </UiEntity>
+        </UiEntity>
+      ) : null}
+    </UiEntity>
+  )
+}
+
+export function ScrapFightRoot() {
+  const s = scrapFightHud()
+  if (!s.fighting && !s.result && !s.argument) return null
+  const nowMs = Date.now()
+  K = scrapTouchControls() ? 1 : Math.max(1, Math.min(1.9, canvasSize().height / 760))
+  setHudScale(K)
+
+  if (s.result) {
+    if (s.victoryCinematic) return victoryView(s.resultAgeMs, s.resultKicker)
+    const banner = scrapResultBanner({ won: s.result === 'won', ageMs: s.resultAgeMs,
+      detail: s.resultDetail, kicker: s.resultKicker })
+    const knockedOut = s.result === 'lost' && !s.resultDetail
+    const headlineSize = knockedOut ? Math.min(px(58), Math.floor(canvasSize().width * .12)) : px(96)
+    return (
+      <UiEntity
+        uiTransform={{
+          positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%',
+          flexDirection: 'column', alignItems: 'center', justifyContent: knockedOut ? 'flex-end' : 'center',
+          padding: knockedOut ? { bottom: px(58) } : undefined, pointerFilter: 'none',
+        }}
+      >
+        {banner.headline ? <Label value={banner.headline} fontSize={headlineSize} color={UI.text} /> : null}
+        {banner.kicker ? (
+          <Label value={banner.kicker} fontSize={px(28)} color={banner.won ? GREEN : RED}
+            uiTransform={{ height: px(36), margin: { top: 6 } }} />
+        ) : null}
+        {s.resultTip && banner.headline ? (
+          <Label value={s.resultTip} fontSize={scrapTouchControls() ? 15 : px(24)} color={UI.warn}
+            uiTransform={{ height: px(34), margin: { top: 8 } }} />
+        ) : null}
+      </UiEntity>
+    )
+  }
+
+  if (s.argument) return null
+
+  const touch = scrapTouchControls()
+  const resort = lastResortHud(nowMs, s.timeLeftMs, touch)
+  if (resort) return resort
+  if (s.introCard && s.introAlpha > 0) {
+    return (
+      <UiEntity
+        uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%', pointerFilter: 'none' }}
+      >
+        {boutClock(s.timeLeftMs, touch)}
+        {introCardView(s.introCard, s.introAlpha, touch)}
+        {s.bossFight && !touch ? (
+          <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: px(26), left: 0 }, width: '100%',
+            flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none' }}>
+            {controlLegend(1, true)}
+          </UiEntity>
+        ) : null}
+      </UiEntity>
+    )
+  }
+  const legendAlpha = scrapLegendAlpha(s.fightMs)
+  const call = s.heavyTell || s.upperTell ? '' : instructionText(s.instruction, touch)
+  const punchCall = s.instruction === 'HIT NOW' || s.instruction === 'COUNTER'
+  const callTint = s.instruction.startsWith('FOLLOW WITH') || s.instruction === 'GROUND KICK' || s.instruction === 'FINISH' ? UI.warn
+    : punchCall ? GREEN : s.lockedOn ? RED : cueColor(s.cue)
+  const pulse = 1 + .06 * Math.abs(Math.sin(nowMs / 120))
+
+  return (
+    <UiEntity
+      uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%', pointerFilter: 'none' }}
+    >
+      {s.heavyTell ? (
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%',
+          pointerFilter: 'none' }} uiBackground={{ color: Color4.create(.75, 0, 0, .1 + .1 * Math.abs(Math.sin(nowMs / 90))) }} />
+      ) : null}
+      {s.lowPulse > 0 ? (
+        <UiEntity key="critical-health" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 },
+          width: '100%', height: '100%', pointerFilter: 'none' }}
+          uiBackground={{ texture: { src: 'images/critical-health.png' }, textureMode: 'stretch',
+            color: Color4.create(.93, .035, .025, s.lowPulse) }} />
+      ) : null}
+      {boutClock(s.timeLeftMs, touch)}
+      {topMeters(s, nowMs, touch)}
+      {comboBanner(s.comboName, s.comboLife)}
+      {pickupGuides(nowMs, touch)}
+      {drinkPickupHud(nowMs)}
+      {phaseCall(s)}
+      {patternHint(s, touch)}
+      {contactCallView(nowMs, touch)}
+
+      {s.heavyTell ? bigCall(touch ? 'DODGE!' : 'DODGE  ·  A or D', Color4.create(0.82, 0.1, 0.07, 0.94), '40%',
+        Math.round((touch ? 40 : px(52)) * pulse), true) : null}
+      {s.upperTell && !s.heavyTell ? bigCall(touch ? 'RELEASE BLOCK' : 'LET GO OF SHIFT', Color4.create(0.82, 0.14, 0.1, 0.94), '40%',
+        Math.round((touch ? 34 : px(44)) * pulse), true) : null}
+
+      {s.verdict || call ? (
+        <UiEntity
+          uiTransform={{ positionType: 'absolute', position: { bottom: touch ? '30%' : '21%', left: 0 }, width: '100%',
+            flexDirection: 'column', justifyContent: 'center', alignItems: 'center', pointerFilter: 'none' }}
+        >
+          {s.verdict ? <Label value={s.verdict} fontSize={touch ? (s.verdict.length > 22 ? 18 : 26) : px(34)} color={verdictColor(s.verdictKind, s.verdictLife)}
+            uiTransform={{ height: touch ? 38 : px(48) }} /> : null}
+          {call ? <Label value={call} fontSize={Math.round((touch ? (call.length > 18 ? 23 : 30) : px(48)) * (punchCall ? pulse : 1))}
+            color={callTint} uiTransform={{ height: touch ? 46 : px(68), margin: { top: 2 } }} /> : null}
+        </UiEntity>
+      ) : null}
+
+      {drinkCall(nowMs, touch)}
+      {touch ? touchPad(s) : null}
+
+      <UiEntity
+        key="scrap-legend-dock"
+        uiTransform={{
+          positionType: 'absolute', position: { bottom: px(26), left: 0 }, width: '100%',
+          flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none',
+        }}
+      >
+        {touch ? null : controlLegend(legendAlpha, s.bossFight)}
+      </UiEntity>
+      {s.breakaway && !touch ? (
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: px(150), left: 0 }, width: '100%',
+          justifyContent: 'center', pointerFilter: 'none' }}>
+          <Label value="FREE LOOK · PUNCH OR BLOCK TO FACE HIM" fontSize={px(17)} color={UI.text} />
+        </UiEntity>
+      ) : null}
+
+      <UiEntity
+        uiTransform={{ positionType: 'absolute', position: touch ? { top: 108, right: 16 } : { bottom: 26, right: 26 },
+          width: touch ? 132 : px(132), height: touch ? 44 : px(34), justifyContent: 'center', alignItems: 'center', pointerFilter: 'block' }}
+        uiBackground={panelBg(UI.gameplay)}
+        onMouseDown={scrapUiQuit}
+      >
+        <Label value={touch ? 'LEAVE FIGHT' : `[${SCRAP_LEAVE_KEY}] LEAVE`} fontSize={px(14)} color={UI.textDim} />
+      </UiEntity>
+    </UiEntity>
+  )
+}

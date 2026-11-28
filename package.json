@@ -1,0 +1,20 @@
+{
+  "name": "the-pit-final-boss",
+  "version": "0.1.0",
+  "description": "Fight Night. A three-minute boss fight for Decentraland.",
+  "license": "MIT",
+  "scripts": {
+    "start": "sdk-commands start",
+    "build": "sdk-commands build --production",
+    "typecheck": "tsc --noEmit",
+    "check": "node scripts/check-inputs.mjs && tsc --noEmit && node --test tests/rules.test.mjs",
+    "test": "node --test tests/rules.test.mjs"
+  },
+  "devDependencies": {
+    "@dcl/sdk": "^7.33.0",
+    "@dcl/js-runtime": "7.33.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "ecs7": true,
+  "runtimeVersion": "7",
+  "display": {
+    "title": "Fight Night",
+    "description": "Meet THE LANDLORD after dark.",
+    "favicon": "favicon_asset",
+    "navmapThumbnail": "images/fight-night-feature.jpg"
+  },
+  "owner": "",
+  "contact": {
+    "name": "SWISSVERSE",
+    "email": ""
+  },
+  "main": "bin/index.js",
+  "tags": [
+    "game",
+    "boss",
+    "underground-fight"
+  ],
+  "worldConfiguration": {
+    "name": "fightnight.dcl.eth",
+    "skyboxConfig": {
+      "fixedTime": 0
+    }
+  },
+  "scene": {
+    "parcels": [
+      "0,0",
+      "1,0",
+      "2,0",
+      "3,0",
+      "4,0",
+      "5,0",
+      "6,0",
+      "0,1",
+      "1,1",
+      "2,1",
+      "3,1",
+      "4,1",
+      "5,1",
+      "6,1",
+      "0,2",
+      "1,2",
+      "2,2",
+      "3,2",
+      "4,2",
+      "5,2",
+      "6,2",
+      "0,3",
+      "1,3",
+      "2,3",
+      "3,3",
+      "4,3",
+      "5,3",
+      "6,3",
+      "0,4",
+      "1,4",
+      "2,4",
+      "3,4",
+      "4,4",
+      "5,4",
+      "6,4",
+      "0,5",
+      "1,5",
+      "2,5",
+      "3,5",
+      "4,5",
+      "5,5",
+      "6,5",
+      "0,6",
+      "1,6",
+      "2,6",
+      "3,6",
+      "4,6",
+      "5,6",
+      "6,6"
+    ],
+    "base": "0,0"
+  },
+  "spawnPoints": [
+    {
+      "name": "south",
+      "default": true,
+      "position": {
+        "x": [
+          55,
+          57
+        ],
+        "y": [
+          24.3,
+          24.3
+        ],
+        "z": [
+          38.5,
+          39.5
+        ]
+      },
+      "cameraTarget": {
+        "x": 56,
+        "y": 25.6,
+        "z": 56
+      }
+    }
+  ],
+  "requiredPermissions": [
+    "ALLOW_TO_MOVE_PLAYER_INSIDE_SCENE",
+    "ALLOW_TO_TRIGGER_AVATAR_EMOTE",
+    "USE_FETCH"
+  ],
+  "featureToggles": {}
+}

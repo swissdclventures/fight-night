@@ -1,0 +1,274 @@
+import {
+  AudioSource,
+  ColliderLayer,
+  engine,
+  EnvironmentFog,
+  GltfContainer,
+  LightSource,
+  Material,
+  MeshCollider,
+  MeshRenderer,
+  ParticleSystem,
+  Skybox,
+  SkyboxTime,
+  Sun,
+  Transform
+} from '@dcl/sdk/ecs'
+import { Color3, Color4, Vector3 } from '@dcl/sdk/math'
+import { CENTRE_X, CENTRE_Z, DECK_RADIUS_M, DECK_Y, FIGHT_FLOOR_Y } from './layout'
+import { nightDriveView } from './night-drive'
+
+const DECK_THICK_M = 1.6
+let resortLighting = false
+let heat = 0
+let flareAt = -Infinity
+
+export function setResortLighting(active: boolean): void {
+  resortLighting = active
+}
+
+export function setArenaHeat(level: number): void {
+  heat = Math.max(0, Math.min(3, level))
+}
+
+export function flareArena(): void {
+  flareAt = Date.now()
+}
+
+const centre = (y: number): Vector3 => Vector3.create(CENTRE_X, y, CENTRE_Z)
+const at = (dx: number, y: number, dz: number): Vector3 => Vector3.create(CENTRE_X + dx, y, CENTRE_Z + dz)
+
+function deck(): void {
+  const slab = engine.addEntity()
+  Transform.create(slab, {
+    position: centre(DECK_Y - DECK_THICK_M / 2),
+    scale: Vector3.create(DECK_RADIUS_M * 2, DECK_THICK_M, DECK_RADIUS_M * 2)
+  })
+  MeshRenderer.setCylinder(slab, 0.5, 0.5)
+  MeshCollider.setCylinder(slab, 0.5, 0.5, ColliderLayer.CL_PHYSICS)
+  Material.setPbrMaterial(slab, {
+    albedoColor: Color4.create(0.075, 0.075, 0.085, 1),
+    roughness: 0.94,
+    metallic: 0
+  })
+}
+
+function arenaModel(src: string, y: number): void {
+  const entity = engine.addEntity()
+  Transform.create(entity, { position: centre(y) })
+  GltfContainer.create(entity, {
+    src,
+    visibleMeshesCollisionMask: ColliderLayer.CL_NONE,
+    invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
+  })
+}
+
+function nightAir(): void {
+  const insects = engine.addEntity()
+  Transform.create(insects)
+  const clips = [
+    { url: 'sounds/pit/night-insects-1.wav', seconds: 3.7 },
+    { url: 'sounds/pit/night-insects-2.wav', seconds: 4.3 },
+    { url: 'sounds/pit/night-insects-3.wav', seconds: 3.8 }
+  ] as const
+  AudioSource.create(insects, {
+    audioClipUrl: clips[0].url, playing: false, loop: false, volume: .16, global: true
+  })
+  let clipIndex = Math.floor(Math.random() * clips.length)
+  let time = 0
+  let next = 4
+  engine.addSystem(dt => {
+    if (nightDriveView()) {
+      if (time > 0) AudioSource.stopSound(insects, true)
+      time = 0
+      next = 4
+      return
+    }
+    time += dt
+    if (time < next) return
+    const clip = clips[clipIndex]!
+    AudioSource.playSound(insects, clip.url, true)
+    next = time + clip.seconds + 4 + Math.random() * 6
+    clipIndex = (clipIndex + 1) % clips.length
+  })
+}
+
+function smoke(x: number, z: number): void {
+  const plume = engine.addEntity()
+  Transform.create(plume, { position: at(x, DECK_Y + 1.2, z) })
+  ParticleSystem.create(plume, {
+      active: true,
+      rate: 3,
+      maxParticles: 18,
+      lifetime: 5,
+      texture: { src: 'images/pit-smoke.png' },
+      shape: ParticleSystem.Shape.Sphere({ radius: 0.13 }),
+      initialVelocitySpeed: { start: 0.05, end: 0.14 },
+      additionalForce: Vector3.create(0.38, 0.25, 0.12),
+      initialSize: { start: 0.45, end: 0.65 },
+      sizeOverTime: { start: 0.45, end: 2.4 },
+      initialColor: {
+        start: Color4.create(0.61, 0.58, 0.55, 0.20),
+        end: Color4.create(0.47, 0.49, 0.53, 0.25)
+      },
+      colorOverTime: {
+        start: Color4.create(1, 1, 1, 1),
+        end: Color4.create(1, 1, 1, 0)
+      },
+      billboard: true,
+      loop: true
+  })
+}
+
+function islandMist(): void {
+  const banks = [
+    { x: -17, z: -10, width: 5, depth: 6 },
+    { x: -13, z: 14, width: 4, depth: 7 },
+    { x: 8, z: -17, width: 7, depth: 4 },
+    { x: 14, z: 12, width: 5, depth: 6 }
+  ]
+  const wisps = [
+    { x: -4.6, z: -2, width: 1.5, depth: 2.4 },
+    { x: -5.3, z: 1.6, width: 1.8, depth: 3 }
+  ]
+  const addMist = (position: typeof banks[number], bank: boolean) => {
+    const mist = engine.addEntity()
+    Transform.create(mist, { position: at(position.x, DECK_Y + (bank ? -.72 : .16), position.z) })
+    ParticleSystem.create(mist, {
+      active: true, loop: true, prewarm: true,
+      rate: bank ? .76 : .53,
+      maxParticles: bank ? 12 : 9,
+      lifetime: bank ? 15 : 14,
+      shape: ParticleSystem.Shape.Box({ size: Vector3.create(position.width, .24, position.depth) }),
+      texture: { src: 'images/pit-smoke.png' },
+      initialVelocitySpeed: { start: 0, end: .09 },
+      additionalForce: Vector3.create(bank ? .04 : .075, 0, .013),
+      initialSize: bank ? { start: 4.2, end: 6.2 } : { start: 1.45, end: 2.05 },
+      sizeOverTime: { start: .66, end: 1.55 },
+      initialColor: {
+        start: Color4.create(.48, .53, .60, bank ? .17 : .19),
+        end: Color4.create(.59, .63, .69, bank ? .24 : .30)
+      },
+      colorOverTime: { start: Color4.White(), end: Color4.create(1, 1, 1, 0) },
+      billboard: true
+    })
+  }
+  for (const bank of banks) addMist(bank, true)
+  for (const wisp of wisps) addMist(wisp, false)
+}
+
+function barrel(dx: number, dz: number): void {
+  const drum = engine.addEntity()
+  Transform.create(drum, { position: at(dx, DECK_Y + 0.45, dz), scale: Vector3.create(0.62, 0.9, 0.62) })
+  MeshRenderer.setCylinder(drum, 0.5, 0.5)
+  MeshCollider.setCylinder(drum, 0.5, 0.5, ColliderLayer.CL_PHYSICS)
+  Material.setPbrMaterial(drum, { albedoColor: Color4.create(0.16, 0.09, 0.06, 1), roughness: 0.85, metallic: 0.3 })
+
+  const tongues = engine.addEntity()
+  Transform.create(tongues, { position: at(dx, DECK_Y + 1.06, dz) })
+  ParticleSystem.create(tongues, {
+    active: true,
+    rate: 36,
+    maxParticles: 22,
+    lifetime: 0.57,
+    texture: { src: 'images/pit-flame.png' },
+    shape: ParticleSystem.Shape.Cone({ radius: 0.16, angle: 15 }),
+    gravity: -1.35,
+    initialVelocitySpeed: { start: 0.3, end: 0.8 },
+    initialSize: { start: 0.45, end: 0.74 },
+    sizeOverTime: { start: 1, end: 0.65 },
+    initialColor: { start: Color4.create(1, 0.9, 0.68, 0.7), end: Color4.create(1, 0.99, 0.87, 0.96) },
+    colorOverTime: { start: Color4.White(), end: Color4.create(1, 0.27, 0.08, 0) },
+    blendMode: 1,
+    billboard: true,
+    loop: true
+  })
+  const sparks = engine.addEntity()
+  Transform.create(sparks, { position: at(dx, DECK_Y + 1.14, dz) })
+  ParticleSystem.create(sparks, {
+    active: true, rate: 5, maxParticles: 12, lifetime: 1.45,
+    shape: ParticleSystem.Shape.Cone({ radius: 0.2, angle: 27 }),
+    texture: { src: 'images/pit-smoke.png' },
+    gravity: -0.35, initialVelocitySpeed: { start: 0.7, end: 1.7 },
+    initialSize: { start: 0.032, end: 0.075 },
+    colorOverTime: { start: Color4.create(1, 0.55, 0.17, 1), end: Color4.create(1, 0.24, 0.06, 0) },
+    blendMode: 1, billboard: true, loop: true
+  })
+  smoke(dx, dz)
+  const glow = engine.addEntity()
+  Transform.create(glow, { position: at(dx, DECK_Y + 1.34, dz) })
+  LightSource.create(glow, {
+    type: LightSource.Type.Point({}),
+    color: Color3.create(1, 0.68, 0.36),
+    intensity: 85000,
+    range: 15
+  })
+  let phase = dx + dz
+  let elapsed = 0
+  let burning = -1
+  engine.addSystem(dt => {
+    elapsed += dt
+    if (elapsed < 0.09) return
+    phase += elapsed
+    elapsed = 0
+    const flare = Math.max(0, 1 - (Date.now() - flareAt) / 1100)
+    const wild = 1 + .55 * heat
+    const fire = 79000 + wild * (6200 * Math.sin(phase * 7) + 5600 * Math.sin(phase * 12.7)) +
+      heat * 7000 * Math.sin(phase * 23)
+    LightSource.getMutable(glow).intensity = fire * (1 + .1 * heat + .9 * flare) * (resortLighting ? (dz < 0 ? .48 : .9) : 1)
+    const level = Math.round(heat * 2 + (flare > .25 ? 8 : 0))
+    if (level === burning) return
+    burning = level
+    const boost = heat * .5 + (flare > .25 ? 1.6 : 0)
+    const flames = ParticleSystem.getMutable(tongues)
+    flames.rate = 36 + 26 * boost
+    flames.maxParticles = 22 + Math.round(22 * boost)
+    flames.initialVelocitySpeed = { start: .3 + .35 * boost, end: .8 + .9 * boost }
+    flames.initialSize = { start: .45 + .14 * boost, end: .74 + .3 * boost }
+    const embers = ParticleSystem.getMutable(sparks)
+    embers.rate = 5 + 30 * boost
+    embers.maxParticles = 12 + Math.round(60 * boost)
+    embers.initialVelocitySpeed = { start: .7 + .9 * boost, end: 1.7 + 2.2 * boost }
+  })
+}
+
+function firelight(): void {
+  barrel(-6.6, -3.0)
+  barrel(5.8, -4.8)
+  barrel(-4.2, 5.6)
+  barrel(6.7, 3.8)
+  const bounce = engine.addEntity()
+  Transform.create(bounce, { position: at(-.9, DECK_Y + 3.7, -1.15) })
+  LightSource.create(bounce, {
+    type: LightSource.Type.Point({}),
+    color: Color3.create(1, .75, .51),
+    intensity: 15_500,
+    range: 8.2
+  })
+}
+
+function setOpenNight(): void {
+  const color = (r: number, g: number, b: number) => ({ keys: [{ time: 0, color: Color4.create(r, g, b, 1) }] })
+  SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 0 })
+  Skybox.createOrReplace(engine.RootEntity, {
+    skyColors: {
+      zenith: color(.0005, .0007, .0017),
+      horizon: color(.002, .003, .006),
+      nadir: color(.0008, .001, .002),
+      rim: color(.002, .003, .006)
+    },
+    clouds: { color: color(.004, .005, .009), opacity: .19, speed: .008 },
+    stars: { brightness: 12 }
+  })
+  Sun.createOrReplace(engine.RootEntity, { visible: false, intensity: 0 })
+  EnvironmentFog.createOrReplace(engine.RootEntity, { color: color(.009, .012, .018), density: .0105 })
+}
+
+export function buildArena(): void {
+  setOpenNight()
+  deck()
+  arenaModel('models/arena/asphalt.glb', FIGHT_FLOOR_Y)
+  nightAir()
+  islandMist()
+  firelight()
+}

@@ -1,0 +1,332 @@
+import { engine, PlayerIdentityData, RealmInfo, UiCanvasInformation } from '@dcl/sdk/ecs'
+import { Color4 } from '@dcl/sdk/math'
+import ReactEcs, { Label, ReactEcsRenderer, UiEntity } from '@dcl/sdk/react-ecs'
+import { onActionKey } from './action-keys'
+import { interactWithQueue, leaveSoloRematch, queueHud, watchHud } from './bout'
+import { gameBar } from './plugins/scrap-hud-kit'
+import { soundEnabled, toggleSound } from './fight-night-sound'
+import { ScrapFightRoot } from './plugins/scrap-fight-ui'
+import { FIGHT_FONT, panelBg } from './ui-kit'
+import { sideInviteView } from './side-scrap'
+import { nightDriveView, skipNightDrive, watchNightDrive } from './night-drive'
+import { scrapTouchControls } from './plugins/scrap-platform'
+import { scrapHookLabel } from '@shared/scrap-moves'
+import { loadLeaderboard } from './leaderboard'
+import { ringsideCall } from './ringside-show'
+import { audienceReact, audienceView } from './audience'
+import { AUDIENCE_KINDS, AUDIENCE_LABEL } from '@shared/pit-audience'
+import { leaderboardPanel } from './leaderboard-ui'
+
+const cream = Color4.create(1, .92, .78, 1)
+const dim = Color4.create(.86, .74, .64, 1)
+const charcoal = Color4.create(.07, .048, .041, .92)
+const oxblood = Color4.create(.62, .13, .1, .98)
+const PRIMARY = ['Fight now', 'Join the queue', 'Fight again']
+let soundOpen = false
+let boardOpen = false
+let enteredAt = 0
+
+function scale(): number {
+  const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
+  return Math.max(.8, Math.min(1.5, (canvas?.height || 900) / 900))
+}
+
+function button(text: string, onPress: () => void, width: number, active = false, height = 34, size = 18) {
+  return (
+    <UiEntity
+      uiTransform={{ width, height, justifyContent: 'center', alignItems: 'center', pointerFilter: 'block' }}
+      uiBackground={panelBg(active ? oxblood : charcoal)}
+      onMouseDown={onPress}
+    >
+      <Label value={text} fontSrc={FIGHT_FONT} font="serif" color={cream} fontSize={size} textAlign="middle-center"
+        uiTransform={{ pointerFilter: 'none' }} />
+    </UiEntity>
+  )
+}
+
+function arrivalTitle() {
+  const age = enteredAt ? Date.now() - enteredAt : 0
+  if (!enteredAt || age > 5500) return null
+  const alpha = Math.min(1, age / 450, (5500 - age) / 850)
+  const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
+  const width = Math.min(520, Math.floor((canvas?.width || 900) * .72))
+  return (
+    <UiEntity uiTransform={{
+      positionType: 'absolute', position: { top: '13%', left: 0 },
+      width: '100%', flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none'
+    }}>
+      <UiEntity
+        uiTransform={{ width, height: Math.round(width * 81 / 310), pointerFilter: 'none' }}
+        uiBackground={{
+          texture: { src: 'images/fight-night-title.png' },
+          textureMode: 'stretch', color: Color4.create(1, 1, 1, alpha)
+        }}
+      />
+    </UiEntity>
+  )
+}
+
+function fightCall() {
+  const queue = queueHud()
+  if (!queue) return null
+  const k = scale()
+  const touch = scrapTouchControls()
+  const primary = queue.button !== undefined && PRIMARY.includes(queue.button)
+  const label = queue.button === 'Fight now' ? 'FIGHT' : queue.button === 'Fight again' ? 'FIGHT AGAIN'
+    : queue.button === 'Join the queue' ? 'JOIN THE QUEUE' : ''
+  const beat = 1 + .035 * Math.sin(Date.now() / 210)
+  const width = Math.round((label.length > 6 ? 580 : 440) * k * beat)
+  const height = Math.round(124 * k * beat)
+  return (
+    <UiEntity uiTransform={{
+      positionType: 'absolute', position: { bottom: touch ? '20%' : '11%', left: 0 },
+      width: '100%', flexDirection: 'column', alignItems: 'center', pointerFilter: 'none'
+    }}>
+      {primary && queue.button === 'Fight now' && (
+        <Label value="KNOCK OUT THE LANDLORD" fontSrc={FIGHT_FONT} font="serif" fontSize={Math.round(32 * k)} color={cream}
+          uiTransform={{ height: Math.round(44 * k), margin: { bottom: 10 }, pointerFilter: 'none' }} />
+      )}
+      {queue.status && queue.status !== 'Starts immediately' && (
+        <UiEntity uiTransform={{
+          minHeight: Math.round(40 * k), margin: { bottom: 10 }, padding: { left: 18, right: 18, top: 6, bottom: 6 },
+          alignItems: 'center', justifyContent: 'center', flexDirection: 'column', pointerFilter: 'none'
+        }} uiBackground={panelBg(charcoal)}>
+          <Label value={queue.status} fontSrc={FIGHT_FONT} font="serif" fontSize={Math.round(24 * k)} color={cream}
+            uiTransform={{ pointerFilter: 'none' }} />
+          {queue.detail && <Label value={queue.detail} fontSrc={FIGHT_FONT} font="serif" fontSize={Math.round(17 * k)}
+            color={dim} uiTransform={{ pointerFilter: 'none' }} />}
+        </UiEntity>
+      )}
+      {primary && (
+        <UiEntity uiTransform={{ height: Math.round(132 * k), alignItems: 'center', justifyContent: 'center', pointerFilter: 'none' }}>
+          {button(label, interactWithQueue, width, true, height, Math.round((label.length > 6 ? 52 : 78) * k))}
+        </UiEntity>
+      )}
+      {primary && !touch && (
+        <Label value="Click or press E" fontSrc={FIGHT_FONT} font="serif" fontSize={Math.round(21 * k)} color={dim}
+          uiTransform={{ height: Math.round(30 * k), margin: { top: 6 }, pointerFilter: 'none' }} />
+      )}
+      {queue.button === 'Leave queue' && button('Leave queue', interactWithQueue, Math.round(170 * k), false,
+        Math.round(40 * k), Math.round(19 * k))}
+      {queue.leaveRematch && (
+        <UiEntity uiTransform={{ margin: { top: 6 }, pointerFilter: 'none' }}>
+          {button('Leave', leaveSoloRematch, Math.round(120 * k), false, Math.round(34 * k), Math.round(17 * k))}
+        </UiEntity>
+      )}
+    </UiEntity>
+  )
+}
+
+function ringsideHud(watch: NonNullable<ReturnType<typeof watchHud>>) {
+  const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
+  const canvasWidth = canvas?.width || 900
+  const compact = canvasWidth < 480
+  const width = Math.min(360, Math.floor((canvasWidth - (compact ? 94 : 190)) / 2))
+  const seconds = Math.ceil(watch.leftMs / 1000)
+  const now = Date.now()
+  const call = ringsideCall(now)
+  const callSize = call?.size === 'big' ? (compact ? 24 : 44) : (compact ? 15 : 24)
+  const callTint = call?.tone === 'good' ? Color4.create(.45, 1, .55, call.alpha)
+    : call?.tone === 'bad' ? Color4.create(1, .4, .32, call.alpha) : Color4.create(1, .92, .78, call?.alpha ?? 0)
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 10, left: 0 }, width: '100%',
+      flexDirection: 'column', alignItems: 'center', pointerFilter: 'none' }}>
+      <UiEntity uiTransform={{ flexDirection: 'row', alignItems: 'flex-start', pointerFilter: 'none' }}>
+        {gameBar({ id: 'w-you', label: watch.name.toUpperCase(), family: 'you', value: watch.you, max: watch.youMax,
+          large: !compact, width, nowMs: now })}
+        <UiEntity uiTransform={{ width: compact ? 58 : 110, height: 44,
+          margin: { left: compact ? 6 : 12, right: compact ? 6 : 12 }, flexDirection: 'column',
+          alignItems: 'center', justifyContent: 'center', pointerFilter: 'none' }} uiBackground={panelBg(charcoal)}>
+          <Label value={`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`} fontSrc={FIGHT_FONT} font="serif"
+            fontSize={compact ? 20 : 26} color={cream} />
+          {compact && <Label value={`DOWN ${watch.downs}`} fontSize={10} color={dim} />}
+        </UiEntity>
+        {gameBar({ id: 'w-him', label: compact ? 'LANDLORD' : `THE LANDLORD · DOWN ${watch.downs}`, family: 'them',
+          value: watch.him, max: watch.himMax, large: !compact, mirror: true, width, nowMs: now })}
+      </UiEntity>
+      {watch.hook && (
+        <UiEntity uiTransform={{ width: 150, height: 32, margin: { top: 7 }, alignItems: 'center',
+          justifyContent: 'center', pointerFilter: 'none' }} uiBackground={panelBg(charcoal)}>
+          <Label value={scrapHookLabel(watch.hook)} fontSize={17} color={cream} uiTransform={{ pointerFilter: 'none' }} />
+        </UiEntity>
+      )}
+      {call && (
+        <UiEntity uiTransform={{ maxWidth: '96%', margin: { top: compact ? 6 : 12 }, padding: { top: 5, bottom: 5, left: 16, right: 16 },
+          alignItems: 'center', justifyContent: 'center', pointerFilter: 'none' }}
+          uiBackground={panelBg(Color4.create(.07, .048, .041, .9 * call.alpha))}>
+          <Label value={call.text} fontSrc={FIGHT_FONT} font="serif" fontSize={callSize} color={callTint}
+            uiTransform={{ pointerFilter: 'none' }} />
+        </UiEntity>
+      )}
+    </UiEntity>
+  )
+}
+
+function cornerTools(watching: boolean, fighting: boolean) {
+  const queue = queueHud()
+  const preview = RealmInfo.getOrNull(engine.RootEntity)?.isPreview
+  return (
+    <UiEntity uiTransform={{
+      positionType: 'absolute', position: { top: watching ? 96 : 18, right: preview && !scrapTouchControls() ? 134 : 20 },
+      width: 150, alignItems: 'flex-end', flexDirection: 'column', pointerFilter: 'none'
+    }}>
+      <UiEntity
+        uiTransform={{ width: 40, height: 36, justifyContent: 'center', alignItems: 'center', pointerFilter: 'block' }}
+        uiBackground={panelBg(soundOpen ? oxblood : charcoal)}
+        onMouseDown={() => { soundOpen = !soundOpen }}
+      >
+        <UiEntity
+          uiTransform={{ width: 21, height: 21, pointerFilter: 'none' }}
+          uiBackground={{ texture: { src: 'images/sound.png' }, textureMode: 'stretch', color: cream }}
+        />
+      </UiEntity>
+      {!fighting && (
+        <UiEntity uiTransform={{ margin: { top: 6 }, pointerFilter: 'none' }}>
+          {button('Leaderboard', () => { boardOpen = true; loadLeaderboard() }, 132, false, 38, 17)}
+        </UiEntity>
+      )}
+      {soundOpen && (
+        <UiEntity uiTransform={{
+          margin: { top: 4 }, padding: 4, flexDirection: 'column', pointerFilter: 'none'
+        }} uiBackground={panelBg(charcoal)}>
+          {button(`Crowd · ${soundEnabled('crowd') ? 'On' : 'Off'}`, () => toggleSound('crowd'), 132)}
+          {button(`Music · ${soundEnabled('music') ? 'On' : 'Off'}`, () => toggleSound('music'), 132)}
+          {queue?.button === 'Fight now' && button('Replay intro', () => { soundOpen = false; watchNightDrive() }, 132)}
+        </UiEntity>
+      )}
+    </UiEntity>
+  )
+}
+
+function spectatorScraps() {
+  const offer = sideInviteView()
+  if (!offer) return null
+  return (
+    <UiEntity uiTransform={{
+      positionType: 'absolute', position: { right: 20, bottom: '24%' }, width: 208,
+      alignItems: 'flex-end', flexDirection: 'column', pointerFilter: 'none'
+    }}>
+      {offer.action ? button(offer.label, offer.action, 208) : <Label value={offer.label} fontSrc={FIGHT_FONT} fontSize={17} color={cream} />}
+      {offer.decline && button('Decline', offer.decline, 92)}
+    </UiEntity>
+  )
+}
+
+function arrivalCard() {
+  const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
+  const screenWidth = canvas?.width || 1280
+  const screenHeight = canvas?.height || 720
+  const width = Math.min(screenWidth, Math.round(screenHeight * 16 / 9))
+  const height = Math.round(width * 9 / 16)
+  return (
+    <UiEntity key="arrival-card" uiTransform={{
+      positionType: 'absolute', position: { top: Math.round((screenHeight - height) / 2), left: Math.round((screenWidth - width) / 2) },
+      width, height, pointerFilter: 'none'
+    }} uiBackground={{ texture: { src: 'images/fight-night-feature.jpg' }, textureMode: 'stretch', color: Color4.White() }} />
+  )
+}
+
+function audiencePanel() {
+  const now = Date.now()
+  const view = audienceView(now)
+  if (!view) return null
+  const touch = scrapTouchControls()
+  const ready = view.cooldown <= 0
+  const beat = 1 + .06 * Math.abs(Math.sin(now / 140))
+  const width = touch ? 104 : 176
+  const height = touch ? 40 : 36
+  return (
+    <UiEntity uiTransform={{
+      positionType: 'absolute', position: touch ? { left: 14, bottom: '43%' } : { right: 20, bottom: '24%' },
+      width: touch ? width * 2 + 12 : width + 8, flexDirection: 'column', alignItems: touch ? 'flex-start' : 'flex-end',
+      pointerFilter: 'none'
+    }}>
+      {view.surge ? <Label value={view.surge} fontSrc={FIGHT_FONT} font="serif" fontSize={touch ? 16 : 22}
+        color={Color4.create(1, .84, .3, 1)} uiTransform={{ height: touch ? 22 : 30, pointerFilter: 'none' }} /> : null}
+      {view.feed.map((line, index) => (
+        <Label key={`fan-${index}`} value={line.text} fontSrc={FIGHT_FONT} font="serif" fontSize={touch ? 13 : 17}
+          color={Color4.create(1, .92, .78, line.alpha)} uiTransform={{ height: touch ? 18 : 24, pointerFilter: 'none' }} />
+      ))}
+      <UiEntity uiTransform={{ width: '100%', flexDirection: touch ? 'row' : 'column', flexWrap: touch ? 'wrap' : 'nowrap',
+        alignItems: touch ? 'flex-start' : 'flex-end', pointerFilter: 'none' }}>
+        {AUDIENCE_KINDS.map((kind, index) => {
+          const called = view.prompt === kind
+          return (
+            <UiEntity key={`fan-${kind}`} uiTransform={{
+              width: called ? Math.round(width * beat) : width, height, margin: 3, justifyContent: 'center', alignItems: 'center',
+              pointerFilter: 'block'
+            }} uiBackground={panelBg(called ? oxblood : charcoal)} onMouseDown={() => audienceReact(kind)}>
+              <Label value={touch ? AUDIENCE_LABEL[kind] : `${index + 1}   ${AUDIENCE_LABEL[kind]}`} fontSrc={FIGHT_FONT} font="serif"
+                fontSize={touch ? 15 : 18} color={ready ? cream : Color4.create(.86, .74, .64, .45)}
+                uiTransform={{ pointerFilter: 'none' }} />
+            </UiEntity>
+          )
+        })}
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+function introLayer(intro: NonNullable<ReturnType<typeof nightDriveView>>) {
+  const k = scale()
+  const touch = scrapTouchControls()
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 },
+      width: '100%', height: '100%', pointerFilter: 'none' }}>
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 },
+        width: '100%', height: '100%', pointerFilter: 'none' }}
+        uiBackground={{ color: Color4.create(0, 0, 0, intro.fade) }} />
+      {intro.loading ? arrivalCard() : null}
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: touch ? '8%' : '7%', left: 0 },
+        width: '100%', flexDirection: 'column', alignItems: 'center', pointerFilter: 'none' }}>
+        {intro.caption && (
+          <UiEntity key="intro-caption" uiTransform={{ maxWidth: '88%', margin: { bottom: Math.round(20 * k) },
+            padding: { left: 16, right: 16, top: 7, bottom: 7 }, pointerFilter: 'none' }}
+            uiBackground={panelBg(Color4.create(.035, .027, .023, .88))}>
+            <Label value={intro.caption} fontSrc={FIGHT_FONT} font="serif" color={cream} fontSize={Math.round(26 * k)}
+              textAlign="middle-center" textWrap="wrap" />
+          </UiEntity>
+        )}
+        {button(touch ? 'SKIP' : 'SKIP  ·  E', skipNightDrive, Math.round(300 * k), true, Math.round(78 * k), Math.round(40 * k))}
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+export function mountUi(): void {
+  onActionKey('primary', () => {
+    if (nightDriveView()) {
+      skipNightDrive()
+      return
+    }
+    if (boardOpen) return
+    const call = queueHud()?.button
+    if (call !== undefined && PRIMARY.includes(call)) interactWithQueue()
+  })
+  ReactEcsRenderer.setUiRenderer(() => {
+    const intro = nightDriveView()
+    if (intro) {
+      enteredAt = 0
+      return introLayer(intro)
+    }
+    if (!enteredAt && PlayerIdentityData.getOrNull(engine.PlayerEntity)?.address) enteredAt = Date.now()
+    const fight = ScrapFightRoot()
+    if (fight) boardOpen = false
+    if (boardOpen) return leaderboardPanel(() => { boardOpen = false })
+    const watch = fight ? null : watchHud()
+    return (
+      <UiEntity uiTransform={{
+        positionType: 'absolute', position: { top: 0, left: 0 },
+        width: '100%', height: '100%', pointerFilter: 'none'
+      }}>
+        {fight}
+        {fight ? null : arrivalTitle()}
+        {watch && ringsideHud(watch)}
+        {fightCall()}
+        {cornerTools(!!watch, !!fight)}
+        {spectatorScraps()}
+        {fight ? null : audiencePanel()}
+      </UiEntity>
+    )
+  })
+}

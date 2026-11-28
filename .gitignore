@@ -1,0 +1,5 @@
+node_modules/
+bin/
+dist/
+main.crdt
+.DS_Store

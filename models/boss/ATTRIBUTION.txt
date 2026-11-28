@@ -1,0 +1,26 @@
+The Landlord, second character model
+
+Derived from Decentraland avatar-assets at commit 334a0bc8a6b22f231dbdeb0328a5e03fa95b973a.
+https://github.com/decentraland/avatar-assets/tree/334a0bc8a6b22f231dbdeb0328a5e03fa95b973a
+
+Sources include Shape B BaseMale and its face mask meshes, M_lBody_Jeans_01
+and M_FacialHair_BeardGoatee.
+Modifications include torso, arm, neck and trapezius sculpting, foot sizing,
+garment tailoring, handwraps, newly painted skin, tattoo, scar, face and
+handwrap textures (replacing the original eye, eyebrow and mouth textures),
+fabric materials, boxing hand poses, and added fight animation clips.
+The game supplies the animation clips.
+
+Copyright 2019 Metaverse Holdings Ltd.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use files included in this repository except in compliance
+with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.

@@ -1,0 +1,14 @@
+.*
+bin/*.map
+package-lock.json
+tsconfig.json
+node_modules
+*.ts
+*.tsx
+*.md
+src
+shared
+scripts
+LICENSE
+tests
+supabase

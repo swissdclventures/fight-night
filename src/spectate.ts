@@ -3,6 +3,7 @@ import type { PitTurn } from '@shared/pit-queue'
 import type { DrinkOffer } from '@shared/pit-arcade'
 import { LAST_RESORT_SHOTS, type LastResortFrame } from '@shared/pit-last-resort'
 import { VICTORY_DURATION_MS, type VictoryFrame } from '@shared/pit-victory'
+import { landlordLevel } from '@shared/pit-boss'
 import { SCRAP_HOOK_CUE_MS, type ScrapHookSide } from '@shared/scrap-moves'
 import { observeBoss, type BossFrame } from './boss'
 import { RESORT_RIVAL_COUNT, RESORT_SUPPORT_COUNT, stirCrowd, type CrowdMoment } from './crowd'
@@ -28,7 +29,7 @@ let eventNumber = 0
 let seenEvent = 0
 let heardAt = 0
 export interface FightStats {
-  you: number; youMax: number; him: number; himMax: number; downs: number; leftMs: number; landed: number; hurt: number; phase: number; guard: number
+  you: number; youMax: number; him: number; himMax: number; downs: number; leftMs: number; landed: number; hurt: number; phase: number; guard: number; level: number
 }
 let stats: FightStats | null = null
 let thud: Entity | null = null
@@ -36,7 +37,8 @@ let thud: Entity | null = null
 function readStats(value: Partial<FightStats> | undefined): FightStats | null {
   if (!value) return null
   const list = [value.you, value.youMax, value.him, value.himMax, value.downs, value.leftMs, value.landed, value.hurt, value.phase, value.guard]
-  return list.every(item => typeof item === 'number' && Number.isFinite(item) && item >= 0) ? value as FightStats : null
+  if (!list.every(item => typeof item === 'number' && Number.isFinite(item) && item >= 0)) return null
+  return { ...value, level: landlordLevel(typeof value.level === 'number' ? value.level : 1).level } as FightStats
 }
 
 function playThud(clip: string, volume: number): void {

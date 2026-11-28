@@ -1,33 +1,53 @@
 import { AudioSource, LightSource, ParticleSystem, Transform, engine, type Entity } from '@dcl/sdk/ecs'
 import { Color3, Color4, Vector3 } from '@dcl/sdk/math'
-import { VICTORY_DURATION_MS, VICTORY_FIRE_MS, VICTORY_KO_MS, type VictoryFrame } from '@shared/pit-victory'
+import {
+  chantBeat, VICTORY_CHANT_CLIP_MS, VICTORY_CHANT_MS, VICTORY_DURATION_MS, VICTORY_FIRE_MS, VICTORY_KO_MS,
+  VICTORY_MUSIC_LEVEL, VICTORY_MUSIC_UNDER_CHANT, type VictoryFrame
+} from '@shared/pit-victory'
 import { flareArena } from './arena'
-import { setVictoryMusic } from './fight-night-sound'
+import { setVictoryMusic, soundEnabled } from './fight-night-sound'
 import { CIRCLE_RADIUS_M, CENTRE_X, CENTRE_Z, FIGHT_FLOOR_Y } from './layout'
-import { stirCrowd, stormRing } from './crowd'
+import { stormRing, wildCrowd } from './crowd'
 
 const COUNT = 30
+const FOUNTAINS = 6
 const TAU = Math.PI * 2
 const WAVE_STEP_MS = 19
+const ROAR_CLIP_MS = 11_100
 let flames: Entity[] = []
 let lights: Entity[] = []
+let fountains: Entity[] = []
+let rain: Entity | null = null
 let ignition: Entity | null = null
 let sounded = false
-let cheered = false
-let saluted = false
 let live = false
 let staged = false
 let stormed = false
 let chanted = false
+let partying = false
 let nextFlare = 0
-let cue: Entity | null = null
+let shownAge: number | null = null
+const cues: Record<'boom' | 'chant' | 'roar', Entity | null> = { boom: null, chant: null, roar: null }
 
-function playCue(clip: string, volume: number): void {
-  if (cue === null) {
-    cue = engine.addEntity()
-    Transform.create(cue)
+export function victoryAge(): number | null {
+  return shownAge
+}
+
+function playCue(slot: keyof typeof cues, clip: string, volume: number, fromMs = 0): void {
+  if (slot !== 'boom' && !soundEnabled('crowd')) return
+  if (cues[slot] === null) {
+    cues[slot] = engine.addEntity()
+    Transform.create(cues[slot]!)
   }
-  AudioSource.createOrReplace(cue, { audioClipUrl: clip, playing: true, loop: false, volume, global: true, currentTime: 0 })
+  AudioSource.createOrReplace(cues[slot]!, {
+    audioClipUrl: clip, playing: true, loop: false, volume, global: true, currentTime: Math.max(0, fromMs) / 1000
+  })
+}
+
+function stopCues(): void {
+  for (const entity of Object.values(cues)) {
+    if (entity !== null && AudioSource.getOrNull(entity)?.playing) AudioSource.getMutable(entity).playing = false
+  }
 }
 
 function ringPoint(index: number, count: number, radius: number, height: number) {
@@ -61,15 +81,61 @@ function createFire(): void {
   Transform.create(ignition, { position: ringPoint(0, COUNT, 0, .56) })
 }
 
+function createParty(): void {
+  rain = engine.addEntity()
+  Transform.create(rain, { position: ringPoint(0, 1, 0, 6.2) })
+  ParticleSystem.create(rain, {
+    active: false, rate: 46, maxParticles: 150, lifetime: 3.1, loop: true, billboard: true,
+    texture: { src: 'images/pit-bill.png' },
+    shape: ParticleSystem.Shape.Box({ size: Vector3.create(9, .2, 9) }),
+    gravity: .42,
+    initialVelocitySpeed: { start: .1, end: .9 },
+    initialSize: { start: .2, end: .34 },
+    colorOverTime: { start: Color4.White(), end: Color4.create(1, 1, 1, .85) }
+  })
+  for (let i = 0; i < FOUNTAINS; i++) {
+    const entity = engine.addEntity()
+    fountains.push(entity)
+    Transform.create(entity, { position: ringPoint(i, FOUNTAINS, CIRCLE_RADIUS_M + 1.1, .1) })
+    ParticleSystem.create(entity, {
+      active: false, rate: 60, maxParticles: 70, lifetime: 1.1, loop: true, billboard: true, blendMode: 1,
+      texture: { src: 'images/pit-flame.png' },
+      shape: ParticleSystem.Shape.Cone({ radius: .12, angle: 10 }),
+      gravity: -.8,
+      initialVelocitySpeed: { start: .2, end: 1.1 },
+      initialSize: { start: .1, end: .22 },
+      initialColor: { start: Color4.create(1, .86, .4, 1), end: Color4.create(1, 1, .82, 1) },
+      colorOverTime: { start: Color4.White(), end: Color4.create(1, .5, .12, 0) }
+    })
+  }
+}
+
+function setParty(raining: boolean, bursting: boolean): void {
+  if (rain === null) {
+    if (!raining && !bursting) return
+    createParty()
+  }
+  if (ParticleSystem.get(rain!).active !== raining) ParticleSystem.getMutable(rain!).active = raining
+  for (const entity of fountains) {
+    if (ParticleSystem.get(entity).active !== bursting) ParticleSystem.getMutable(entity).active = bursting
+  }
+}
+
 export function presentVictory(frame: VictoryFrame | null): void {
   if (!frame || frame.ageMs >= VICTORY_DURATION_MS) {
+    shownAge = null
     if (staged) {
       staged = stormed = chanted = false
       setVictoryMusic(false)
+      stopCues()
+    }
+    if (partying) {
+      partying = false
+      setParty(false, false)
     }
     if (!live) return
     live = false
-    sounded = cheered = saluted = false
+    sounded = false
     for (const entity of flames) ParticleSystem.getMutable(entity).active = false
     for (const entity of lights) {
       if (LightSource.has(entity)) LightSource.deleteFrom(entity)
@@ -78,25 +144,33 @@ export function presentVictory(frame: VictoryFrame | null): void {
     return
   }
   const age = frame.ageMs
+  shownAge = age
   if (!staged) {
     staged = true
     nextFlare = 0
-    if (age < 1_500) playCue('sounds/pit/ko-boom.mp3', 1)
-    setVictoryMusic(true)
+    if (age < 1_500) playCue('boom', 'sounds/pit/ko-boom.mp3', 1)
   }
+  const beat = chantBeat(age)
+  setVictoryMusic(true, beat ? VICTORY_MUSIC_UNDER_CHANT : VICTORY_MUSIC_LEVEL)
   if (age >= nextFlare) {
-    nextFlare = age + 1_400
+    nextFlare = age + (age < VICTORY_KO_MS ? 1_400 : 450)
     flareArena()
   }
   if (!stormed && age >= VICTORY_KO_MS) {
     stormed = true
-    stormRing((VICTORY_DURATION_MS - age) / 1000)
-    stirCrowd('celebrate')
+    const left = (VICTORY_DURATION_MS - age) / 1000
+    stormRing(left)
+    wildCrowd(left)
+    if (age - VICTORY_KO_MS < ROAR_CLIP_MS - 1_500) playCue('roar', 'sounds/pit/crowd-wild.mp3', .5, age - VICTORY_KO_MS)
   }
-  if (!chanted && age >= VICTORY_KO_MS + 2_600) {
+  if (!chanted && age >= VICTORY_CHANT_MS) {
     chanted = true
-    if (age < 9_000) playCue('sounds/pit/crowd-rent-paid.mp3', .85)
+    if (age - VICTORY_CHANT_MS < VICTORY_CHANT_CLIP_MS - 1_500) {
+      playCue('chant', 'sounds/pit/crowd-rent-paid-wild.mp3', 1, age - VICTORY_CHANT_MS)
+    }
   }
+  partying = age >= VICTORY_KO_MS
+  setParty(partying && age < VICTORY_DURATION_MS - 900, !!beat && (beat.punch > 0 || beat.lit === 3))
   if (age < VICTORY_FIRE_MS) return
   if (ignition === null) createFire()
   live = true
@@ -107,14 +181,6 @@ export function presentVictory(frame: VictoryFrame | null): void {
       audioClipUrl: 'sounds/pit/victory-fire.wav', playing: true, loop: false, volume: .90, global: true
     })
   }
-  if (!cheered && age >= VICTORY_FIRE_MS + 2_400) {
-    cheered = true
-    stirCrowd('celebrate')
-  }
-  if (!saluted && age >= VICTORY_FIRE_MS + 5_600) {
-    saluted = true
-    stirCrowd('celebrate')
-  }
   for (let i = 0; i < flames.length; i++) {
     const offset = (i + frame.style * 8) % COUNT
     const start = Math.min(offset, COUNT - offset) * WAVE_STEP_MS
@@ -123,9 +189,10 @@ export function presentVictory(frame: VictoryFrame | null): void {
     if (ParticleSystem.get(entity).active !== active) ParticleSystem.getMutable(entity).active = active
   }
   const glow = Math.max(0, Math.min(1, burn / 570, (VICTORY_DURATION_MS - age) / 700))
+  const punch = beat?.punch ?? 0
   for (let i = 0; i < lights.length; i++) {
     const phase = Math.floor(age / 75) * .075 + i * .7
-    const intensity = Math.round((36_000 + 4_800 * Math.sin(phase * 8)) * glow)
+    const intensity = Math.round((36_000 + 4_800 * Math.sin(phase * 8) + 30_000 * punch) * glow)
     const entity = lights[i]!
     const source = LightSource.getOrNull(entity)
     if (intensity <= 0) {

@@ -6,6 +6,7 @@ import {
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import type { DrinkOffer, PitDrink } from '@shared/pit-arcade'
 import { RESORT_AIM_EMOTE, type LastResortFrame } from '@shared/pit-last-resort'
+import { npcAvatarId } from '@shared/stand-in'
 import { getSceneInformation } from '~system/Runtime'
 import { CENTRE_X, CENTRE_Z, CIRCLE_RADIUS_M, DECK_Y, FIGHT_FLOOR_Y, PLAYER_MARK } from './layout'
 import { fightIntensity, setFightMusic, soundEnabled } from './fight-night-sound'
@@ -34,6 +35,7 @@ type Reaction = keyof typeof reactions
 const FRENZY: Reaction[] = ['cheer', 'jump', 'scream', 'cheer', 'clap', 'point', 'jump', 'beckon', 'stomp', 'scream', 'talk', 'shove', 'win']
 const CALM: Reaction[] = ['talk', 'point', 'clap', 'cheer', 'talk', 'beckon']
 const HOT: Reaction[] = ['cheer', 'point', 'clap', 'cheer', 'jump']
+const WILD: Reaction[] = ['jump', 'win', 'jump', 'scream', 'stomp', 'jump', 'cheer']
 const base = 'urn:decentraland:off-chain:base-avatars:'
 const skins = [
   { r: .28, g: .13, b: .08 }, { r: .54, g: .31, b: .22 },
@@ -681,10 +683,18 @@ function tick(dt: number): void {
   const live = crowdFightLive && !showdownLive
   const fallen = resortFrame?.allyHit ? crowd[RIVALS[resortFrame.rival]!] : undefined
   moveCrowd(dt, live, resortFrame?.phase === 'showdown')
+  const wild = time < wildUntil && !showdownLive
+  if (wild && time >= nextToss) {
+    nextToss = time + .2
+    tossBills(crowd[Math.floor(Math.random() * crowd.length)]!, 4)
+  }
   for (const person of crowd) {
     if (showdownLive || person === fallen || time < person.next) continue
     let reaction: Reaction
-    if (time < moodUntil) {
+    if (wild) {
+      face(person, CENTRE_X, CENTRE_Z)
+      reaction = pick(WILD)
+    } else if (time < moodUntil) {
       face(person, CENTRE_X, CENTRE_Z)
       reaction = pick(mood)
     } else if (time >= nextToss) {
@@ -704,7 +714,8 @@ function tick(dt: number): void {
     }
     if (reaction === 'shove' && !person.mate) reaction = 'scream'
     play(person, reaction)
-    person.next = time + (live ? .7 + Math.random() * 1.3 : hot ? 2.2 + Math.random() * 2.6 : 3.4 + Math.random() * 3)
+    person.next = time + (wild ? .5 + Math.random() * .6
+      : live ? .7 + Math.random() * 1.3 : hot ? 2.2 + Math.random() * 2.6 : 3.4 + Math.random() * 3)
   }
 
   for (const bill of bills) {
@@ -724,6 +735,16 @@ function tick(dt: number): void {
 }
 
 let stormUntil = 0
+let wildUntil = 0
+
+export function wildCrowd(seconds: number): void {
+  wildUntil = time + seconds
+  excitedUntil = Math.max(excitedUntil, wildUntil)
+  swellUntil = Math.max(swellUntil, wildUntil)
+  quietUntil = time
+  nextToss = time
+  for (const person of crowd) person.next = Math.min(person.next, time + Math.random() * .5)
+}
 
 export function stormRing(seconds: number): void {
   stormUntil = time + seconds
@@ -828,7 +849,7 @@ export function createCrowd(): void {
       crowd.push(person)
       const feminine = index % 3 === 0
       AvatarShape.create(entity, {
-        id: `the-pit-spectator-${index}`,
+        id: npcAvatarId(`the-pit-spectator-${index}`),
         name: '',
         bodyShape: base + (feminine ? 'BaseFemale' : 'BaseMale'),
         skinColor: skins[index % skins.length],

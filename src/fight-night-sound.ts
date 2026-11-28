@@ -16,9 +16,11 @@ let nightDriveAudio = false
 let fightLive = false
 let intensity: Intensity = 0
 let victory = false
+let victoryLevel = .6
 
-export function setVictoryMusic(active: boolean): void {
+export function setVictoryMusic(active: boolean, level = .6): void {
   victory = active
+  victoryLevel = level
 }
 
 export function soundEnabled(channel: Channel): boolean {
@@ -50,7 +52,7 @@ export function fightIntensity(): Intensity {
 }
 
 function wanted(): [string, number] {
-  if (victory) return [VICTORY, .6]
+  if (victory) return [VICTORY, victoryLevel]
   if (!fightLive) return [BED, .55]
   return intensity === 2 ? [FRANTIC, .4] : [FIGHT, intensity === 1 ? .42 : .34]
 }

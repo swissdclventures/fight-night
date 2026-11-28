@@ -105,7 +105,9 @@ function tick(dt: number): void {
 }
 
 export function hideAvatarOf(id: string | null): void {
-  otherTarget = id?.toLowerCase() ?? ''
+  const target = id?.toLowerCase() ?? ''
+  if (target === otherTarget) return
+  otherTarget = target
   if (!systemOn) {
     systemOn = true
     engine.addSystem(tick)

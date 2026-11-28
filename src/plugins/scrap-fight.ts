@@ -79,7 +79,7 @@ import { keepEyeOutsideLandlord, LANDLORD_ARRIVAL_GAP_M } from "@shared/pit-clos
 import { LAST_RESORT_HANDOFF_MS, RESORT_AIM_EMOTE, resortResultText } from "@shared/pit-last-resort";
 import { scrapSkillTuning } from "@shared/scrap-skill";
 import {
-  LANDLORD_GROUND_KICKS, LANDLORD_KNOCKDOWNS_TO_FINISH, LANDLORD_LAST_STAND_HP, LANDLORD_RETURN_HP, landlordPhaseFor, landlordTiming,
+  LANDLORD_GROUND_KICKS, LANDLORD_KNOCKDOWNS_TO_FINISH, LANDLORD_LAST_STAND_HP, landlordBars, landlordLevel, landlordPhaseFor, landlordTiming,
   type LandlordPhase,
 } from "@shared/pit-boss";
 import {
@@ -89,7 +89,7 @@ import {
 } from "@shared/scrap-emotes";
 import { SCRAP_RESULT_PROCEED_MS } from "@shared/scrap-result";
 import {
-  VICTORY_DURATION_MS, VICTORY_EMOTES, VICTORY_POSE_MS, VICTORY_SECOND_POSE_MS, winnerCamera,
+  VICTORY_DURATION_MS, VICTORY_EMOTES, VICTORY_POSE_MS, VICTORY_SECOND_POSE_MS, victorySlam, winnerCamera,
   type VictoryFrame, type VictoryStyle,
 } from "@shared/pit-victory";
 import {
@@ -166,7 +166,8 @@ const RED = { r: 1, g: 0.14, b: 0.08 };
 
 const SFX_WHOOSH = "sounds/scrap/whoosh.wav";
 const DEFEND_EMOTE = "emotes/defend_emote.glb";
-const BREAKAWAY_HOLD_MS = 280;
+const BREAKAWAY_GAP_M = 4.4;
+const BREAKAWAY_FAR_MS = 300;
 const RETREAT_INPUT_GRACE_MS = 110;
 const SAFE_RETREAT_MS = 700;
 
@@ -179,7 +180,7 @@ export type ScrapFightFx =
   | { kind: "npc_guard" }
   | { kind: "stance" }
   | { kind: "tell"; taunt?: boolean }
-  | { kind: "landed"; tier: "turbo" | "close"; charge: number; score: number }
+  | { kind: "landed"; tier: "turbo" | "close"; charge: number; score: number; damage: number }
   | { kind: "miss" }
   | { kind: "soaked" }
   | { kind: "hurt"; heavy: boolean }
@@ -290,8 +291,10 @@ let fightBeganAt = 0;
 let landedCount = 0;
 let hurtCount = 0;
 let lossCauses = { open: 0, big: 0, held: 0, missed: 0 };
-let victoryStats = { seconds: 0, hits: 0, drinks: 0, kicks: 0 };
+let victoryStats = { seconds: 0, ms: 0, level: 1, hits: 0, drinks: 0, kicks: 0 };
+let bossLevel = 1;
 let victoryEncore = false;
+let victorySlamHeard = -1;
 let lastClockCall = 0;
 let bossPhase: LandlordPhase = 0;
 let bossPhaseAt = 0;
@@ -369,6 +372,7 @@ let scheduled: { at: number; run: () => void }[] = [];
 const records = new Map<number, ScrapRecord>();
 let eyeCamLive = false;
 let landlordBreakaway = false;
+let lastNpcSpot: { x: number; y: number; z: number } | null = null;
 let retreatStartedAt: number | null = null;
 let retreatPosition: { x: number; z: number } | null = null;
 let retreatMovingUntil = 0;
@@ -432,6 +436,7 @@ export interface ScrapFightHudState {
   tired: boolean;
   patternRead: string;
   hookReady: boolean;
+  punchReady: boolean;
   kickReady: boolean;
   stamina: number;
   staminaMax: number;
@@ -490,6 +495,7 @@ function emptyHud(): ScrapFightHudState {
     tired: false,
     patternRead: "",
     hookReady: false,
+    punchReady: false,
     kickReady: false,
     stamina: 100,
     staminaMax: 100,
@@ -528,6 +534,14 @@ export function scrapFightCounters() {
   return { landed: landedCount, hurt: hurtCount };
 }
 
+export function setScrapBossLevel(level: number): void {
+  bossLevel = landlordLevel(level).level;
+}
+
+export function scrapBossLevel(): number {
+  return bossLevel;
+}
+
 export function scrapVictoryStats() {
   return victoryStats;
 }
@@ -540,6 +554,14 @@ function setBreakaway(active: boolean, now: number): void {
   landlordBreakaway = active;
   retreatStartedAt = null;
   if (!active) return;
+  const me = Transform.getOrNull(engine.PlayerEntity)?.position;
+  const him = lastNpcSpot;
+  if (me && him) {
+    void movePlayerTo({
+      newRelativePosition: Vector3.create(me.x, me.y, me.z),
+      cameraTarget: Vector3.create(him.x, him.y + BOSS_CHEST_HEIGHT, him.z)
+    });
+  }
   pendingPunch = null;
   resetChain();
   if (now < safeRetreatUntil && now >= npcBreatherUntil) {
@@ -558,31 +580,15 @@ export function scrapUiBreakaway(): void {
 function tickBreakaway(
   now: number, guarding: boolean, enabled: boolean, player: Vector3 | undefined, npc: ScrapFightActor
 ): void {
-  const touch = scrapTouchControls();
-  if (touch && enabled && player && retreatPosition && !scrapHitKnockBusy(now)) {
-    const dx = player.x - retreatPosition.x;
-    const dz = player.z - retreatPosition.z;
-    const step = Math.hypot(dx, dz);
-    if (step > .012) {
-      const awayX = player.x - npc.x;
-      const awayZ = player.z - npc.z;
-      const movingAway = dx * awayX + dz * awayZ > .55 * step * Math.hypot(awayX, awayZ);
-      retreatMovingUntil = step < .85 && movingAway ? now + RETREAT_INPUT_GRACE_MS : 0;
-    }
-  } else {
-    retreatMovingUntil = 0;
-  }
-  retreatPosition = touch && enabled && player ? { x: player.x, z: player.z } : null;
-  const back = enabled && (inputSystem.isPressed(InputAction.IA_BACKWARD) || now < retreatMovingUntil);
-  if (back && !landlordBreakaway) {
+  lastNpcSpot = { x: npc.x, y: npc.y, z: npc.z };
+  const far = enabled && !!player && Math.hypot(player.x - npc.x, player.z - npc.z) > BREAKAWAY_GAP_M;
+  if (far && !landlordBreakaway) {
     retreatStartedAt ??= now;
-    if (now - retreatStartedAt >= BREAKAWAY_HOLD_MS) setBreakaway(true, now);
+    if (now - retreatStartedAt >= BREAKAWAY_FAR_MS) setBreakaway(true, now);
   } else {
     retreatStartedAt = null;
   }
-  if (enabled && landlordBreakaway && !back && ((guarding && !guardWasDown) || pendingPunch)) {
-    setBreakaway(false, now);
-  }
+  if (enabled && landlordBreakaway && ((guarding && !guardWasDown) || pendingPunch)) setBreakaway(false, now);
   guardWasDown = guarding;
 }
 
@@ -821,6 +827,7 @@ function tickAttackInput(nowMs: number, introOwnsCam: boolean, sideInputEnabled:
     tickSideInput(nowMs, sideInputEnabled);
     if (press(InputAction.IA_PRIMARY, kickDown, kickKeyWasDown)) startAttack("front_kick", nowMs);
     if (press(InputAction.IA_JUMP, uppercutDown, uppercutKeyWasDown)) startAttack("uppercut", nowMs);
+    if (inputSystem.isTriggered(InputAction.IA_ACTION_5, PointerEventType.PET_DOWN)) scrapUiBreakaway();
   }
 
   pointerWasDown = pointerDown;
@@ -1412,8 +1419,10 @@ function prepareVictory(): void {
   nextVictoryStyle = nextVictoryStyle === 0 ? 1 : 0;
   victoryPosePlayed = false;
   victoryEncore = false;
+  victorySlamHeard = -1;
   victoryStats = {
-    seconds: Math.max(1, Math.round((Date.now() - fightBeganAt) / 1000)), hits: landedCount, drinks: drinksTaken, kicks: groundDamage,
+    seconds: Math.max(1, Math.round((Date.now() - fightBeganAt) / 1000)), ms: Math.max(1000, Date.now() - fightBeganAt), level: bossLevel,
+    hits: landedCount, drinks: drinksTaken, kicks: groundDamage,
   };
   cancelScrapHitKnock();
   const p = Transform.getOrNull(engine.PlayerEntity)?.position;
@@ -1442,6 +1451,12 @@ function tickVictory(frame: VictoryFrame, npc: ScrapFightActor): void {
     eyeCamLive = false;
   }
   setOwnBodyHidden(false);
+  const slam = victorySlam(frame.ageMs);
+  if (slam && slam.index !== victorySlamHeard) {
+    victorySlamHeard = slam.index;
+    playCue("sounds/scrap/punch-heavy.wav", .8);
+    shake(.16, 220, Date.now(), "medium");
+  }
   if (!victoryPosePlayed && frame.ageMs >= VICTORY_POSE_MS) {
     victoryPosePlayed = true;
     void triggerSceneEmote({ src: VICTORY_EMOTES[frame.style], loop: false });
@@ -1854,7 +1869,7 @@ function startFight(
   bossPhase = 0;
   bossPhaseAt = 0;
   heavyTellUntil = 0;
-  timing = session.npcIndex === BOSS_INDEX ? landlordTiming(0) : scrapSkillTuning(session.skill, session.npcIndex);
+  timing = session.npcIndex === BOSS_INDEX ? landlordTiming(0, bossLevel) : scrapSkillTuning(session.skill, session.npcIndex);
   fight = emptyScrapFight(
     nowMs,
     session.seed,
@@ -1890,7 +1905,7 @@ function startFight(
   groundDamage = 0;
   contactCall = null;
   if (session.npcIndex === BOSS_INDEX) {
-    onContact(nowMs + (show.ringIntro ? SCRAP_INTRO_CUT_MS : 0) + 150, nowMs, () => playCue("sounds/pit/bell-start.mp3", .85));
+    onContact(nowMs + (show.ringIntro ? SCRAP_INTRO_CUT_MS : 0) + 150, nowMs, () => playCue("sounds/pit/crowd-roar-2.mp3", .9));
   }
 
   introCutDone = false;
@@ -2012,8 +2027,9 @@ function groundedAction(nowMs: number): "kick" | "finish" | null {
 function tickKnockdown(nowMs: number): void {
   if (roundBarAt && fight && nowMs >= roundBarAt) {
     roundBarAt = 0;
-    fight = { ...fight, theirHp: LANDLORD_RETURN_HP, theirMaxHp: LANDLORD_RETURN_HP };
-    theirShown = theirChipShown = LANDLORD_RETURN_HP;
+    const back = landlordBars(bossLevel).back;
+    fight = { ...fight, theirHp: back, theirMaxHp: back };
+    theirShown = theirChipShown = back;
   }
   if (knockdownPlan && nowMs >= knockdownPlan.resumeAtMs) {
     knockdownPlan = null;
@@ -2022,7 +2038,7 @@ function tickKnockdown(nowMs: number): void {
       if (phase !== bossPhase && phase !== 0) {
         bossPhase = phase;
         bossPhaseAt = nowMs;
-        timing = landlordTiming(phase);
+        timing = landlordTiming(phase, bossLevel);
         heavyTellUntil = 0;
         const lastStand = fight.knockdowns >= 2;
         if (lastStand) theirShown = theirChipShown = LANDLORD_LAST_STAND_HP;
@@ -2701,15 +2717,17 @@ function syncScrapFightUnsafe(input: {
     onContact(input.nowMs + Math.round(scrapMove("front_kick").durationMs * 0.57), input.nowMs, () => {
       groundDamage += 1;
       pushFx({ kind: "ground_kick" });
-      if (fight) fight = { ...fight, theirHp: Math.max(LANDLORD_RETURN_HP - LANDLORD_GROUND_KICKS, fight.theirHp - 1) };
+      if (fight) fight = { ...fight, theirHp: Math.max(landlordBars(bossLevel).back - LANDLORD_GROUND_KICKS, fight.theirHp - 1) };
       theirDmgAt = Date.now();
       impactAt = Date.now();
       impactHoldMs = 90;
       playImpact("heavy", 1);
       playSweat(impactPos, npc.x, npc.z);
-      shake(0.1, 200, Date.now(), "medium");
-      playWorldShockwave(false);
-      showVerdict("hit", "GROUND KICK LANDED", Date.now());
+      const landed = Math.min(LANDLORD_GROUND_KICKS, groundDamage);
+      shake(0.1 + 0.05 * landed, 200 + 70 * landed, Date.now(), landed >= LANDLORD_GROUND_KICKS ? "heavy" : "medium");
+      playWorldShockwave(landed >= LANDLORD_GROUND_KICKS);
+      showVerdict("hit", landed >= LANDLORD_GROUND_KICKS
+        ? `KICK ${landed}/${LANDLORD_GROUND_KICKS} · HE COMES BACK WEAKER` : `KICK ${landed}/${LANDLORD_GROUND_KICKS} · KICK AGAIN`, Date.now());
     });
   } else if (punched && fight.outcome === "pending" && !knockdownPlan) {
     const moveKind = punched.kind;
@@ -2845,7 +2863,7 @@ function syncScrapFightUnsafe(input: {
         } else {
           if (swung.state.outcome === "player_win") outcomeRevealAt = reactAt;
           onContact(reactAt, input.nowMs, () => {
-            pushFx({ kind: "landed", tier: turbo ? "turbo" : "close", charge: swung.charge, score: swung.score });
+            pushFx({ kind: "landed", tier: turbo ? "turbo" : "close", charge: swung.charge, score: swung.score, damage: swung.damage });
           });
         }
         hypeMeter = scrapHypeGain(hypeMeter, "landed");
@@ -2963,6 +2981,7 @@ function syncScrapFightUnsafe(input: {
     tired: fight.yourStamina < scrapMove("jab").staminaCost + 1,
     patternRead: timing.pattern.read,
     hookReady,
+    punchReady: scrapMoveInRange("cross", gapM),
     kickReady,
     stamina: fight.yourStamina,
     staminaMax: fight.yourMaxStamina,

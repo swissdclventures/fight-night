@@ -82,20 +82,24 @@ async function readPage(url: URL): Promise<Response> {
   const page = url.searchParams.get('page') ?? '0'
   if (!/^\d{1,7}$/.test(page)) return json({ error: 'Invalid page' }, 400)
   const query = new URLSearchParams({
-    select: 'wallet,name,first_win_attempts',
-    first_win_attempts: 'not.is.null',
-    order: 'first_win_attempts.asc,first_win_at.asc,wallet.asc',
+    select: 'wallet,name,best_level,best_ms,first_win_attempts',
+    best_level: 'gt.0',
+    order: 'best_level.desc,best_ms.asc.nullslast,best_at.asc,wallet.asc',
     limit: String(PAGE_SIZE + 1),
     offset: String(Number(page) * PAGE_SIZE)
   })
   const response = await database(`fight_night_players?${query}`)
   if (!response.ok) throw Error(`Leaderboard read ${response.status}`)
-  const entries = await response.json() as { wallet: string; name: string; first_win_attempts: number }[]
+  const entries = await response.json() as {
+    wallet: string; name: string; best_level: number; best_ms: number | null; first_win_attempts: number | null
+  }[]
   return json({
     rows: entries.slice(0, PAGE_SIZE).map(entry => ({
       name: entry.name.slice(0, 32),
       wallet: `${entry.wallet.slice(0, 6)}…${entry.wallet.slice(-4)}`,
-      attempts: entry.first_win_attempts
+      level: entry.best_level,
+      ms: entry.best_ms,
+      attempts: entry.first_win_attempts ?? 1
     })),
     hasNext: entries.length > PAGE_SIZE
   })
@@ -106,7 +110,7 @@ export async function handler(request: Request): Promise<Response> {
   const url = new URL(request.url)
   try {
     if (request.method === 'GET' && /\/fight-night-leaderboard\/?$/.test(url.pathname)) return await readPage(url)
-    const operation = /\/fight-night-leaderboard\/(start|win)\/([0-9a-z]{8,16}-[0-9a-z]{12,16})$/.exec(url.pathname)
+    const operation = /\/fight-night-leaderboard\/(start|win|me)\/([0-9a-z]{8,16}-[0-9a-z]{12,16})$/.exec(url.pathname)
     if (request.method !== 'POST' || !operation) return json({ error: 'Not found' }, 404)
     const [, action, attemptId] = operation
     if (Number(request.headers.get('content-length')) > 512) return json({ error: 'Invalid body' }, 400)
@@ -116,13 +120,16 @@ export async function handler(request: Request): Promise<Response> {
     if (!wallet) return json({ error: 'Wallet-signed Fight Night request required' }, 401)
     const value = JSON.parse(body)
     const name = typeof value?.name === 'string' ? value.name.slice(0, 32) : ''
-    const response = await database('rpc/fight_night_record_attempt', {
-      p_wallet: wallet, p_attempt_id: attemptId, p_action: action, p_name: name
+    const whole = (input: unknown, low: number, high: number): number | null =>
+      typeof input === 'number' && Number.isInteger(input) && input >= low && input <= high ? input : null
+    const response = await database('rpc/fight_night_record_bout', {
+      p_wallet: wallet, p_attempt_id: attemptId, p_action: action, p_name: name,
+      p_level: whole(value?.level, 1, 10), p_ms: whole(value?.ms, 1, 2_000_000)
     })
     if (!response.ok) throw Error(`Leaderboard write ${response.status}`)
-    const result = await response.json()
-    if (result !== 'recorded') return json({ error: 'Attempt is not registered' }, 409)
-    return json({ saved: true })
+    const result = await response.json() as { result?: string; level?: number; best?: number; best_ms?: number | null }
+    if (result?.result !== 'recorded') return json({ error: 'Attempt is not registered' }, 409)
+    return json({ saved: true, level: result.level ?? 1, best: result.best ?? 0, bestMs: result.best_ms ?? null })
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'Leaderboard request failed')
     return json({ error: 'Leaderboard unavailable' }, 503)

@@ -1,18 +1,18 @@
 import { engine, UiCanvasInformation } from '@dcl/sdk/ecs'
 import { Color4 } from '@dcl/sdk/math'
-import ReactEcs, { Label, UiEntity } from '@dcl/sdk/react-ecs'
-import { leaderboardPage, LEADERBOARD_PAGE_SIZE, loadLeaderboard } from './leaderboard'
-import { FIGHT_FONT, panelBg, UI } from './ui-kit'
+import ReactEcs, { UiEntity } from '@dcl/sdk/react-ecs'
+import { FightLabel as Label } from './fight-label'
+import { leaderboardPage, LEADERBOARD_PAGE_SIZE, levelTime, loadLeaderboard } from './leaderboard'
+import { BLOOD, BONE, BONE_DIM, buttonBg } from './ui-kit'
 
-const backdrop = Color4.create(0, 0, 0, .6)
-const panel = Color4.create(.09, .061, .048, .98)
-const rowFill = Color4.create(.14, .097, .075, 1)
+const wash = Color4.create(.05, 0, 0, .93)
+const rule = Color4.create(BONE.r, BONE.g, BONE.b, .16)
 
-function action(text: string, onPress: () => void, width = 92) {
+function action(text: string, onPress: () => void, width = 104) {
   return (
     <UiEntity uiTransform={{ width, height: 40, justifyContent: 'center', alignItems: 'center', pointerFilter: 'block' }}
-      uiBackground={panelBg(rowFill)} onMouseDown={onPress}>
-      <Label value={text} color={UI.text} fontSize={16} uiTransform={{ pointerFilter: 'none' }} />
+      uiBackground={buttonBg()} onMouseDown={onPress}>
+      <Label value={text} color={BONE} fontSize={18} uiTransform={{ pointerFilter: 'none' }} />
     </UiEntity>
   )
 }
@@ -20,64 +20,61 @@ function action(text: string, onPress: () => void, width = 92) {
 export function leaderboardPanel(close: () => void) {
   const board = leaderboardPage()
   const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
-  const width = Math.min(484, (canvas?.width || 960) - 32)
+  const width = Math.min(560, (canvas?.width || 960) - 32)
   const compact = width < 390
-  const innerWidth = width - 32
-  const rankWidth = 46
-  const countWidth = compact ? 66 : 84
-  const nameWidth = innerWidth - rankWidth - countWidth - 12
-  const message = board.state === 'loading' ? 'Loading results…'
-    : board.state === 'unavailable' ? 'Leaderboard unavailable'
-    : !board.rows.length ? 'No wins recorded yet.' : ''
+  const rankWidth = compact ? 40 : 56
+  const levelWidth = compact ? 56 : 84
+  const timeWidth = compact ? 70 : 96
+  const nameWidth = width - rankWidth - levelWidth - timeWidth
+  const message = board.state === 'loading' ? 'LOADING…'
+    : board.state === 'unavailable' ? 'LEADERBOARD UNAVAILABLE'
+    : !board.rows.length ? 'NOBODY HAS BEATEN HIM YET' : ''
   return (
     <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 0, top: 0 }, width: '100%', height: '100%',
-      alignItems: 'center', justifyContent: 'center', pointerFilter: 'block' }} uiBackground={{ color: backdrop }}>
-      <UiEntity uiTransform={{ width, flexDirection: 'column', padding: 16, pointerFilter: 'block' }}
-        uiBackground={panelBg(panel)}>
-        <UiEntity uiTransform={{ width: innerWidth, minHeight: 44, flexDirection: 'row',
-          alignItems: 'center', justifyContent: 'space-between', pointerFilter: 'none' }}>
-          <Label value="Leaderboard" color={UI.text} fontSrc={FIGHT_FONT} font="serif" fontSize={compact ? 25 : 34}
-            uiTransform={{ width: innerWidth - 82, height: 42, pointerFilter: 'none' }} />
-          {action('Close', close, 70)}
+      alignItems: 'center', justifyContent: 'center', pointerFilter: 'block' }} uiBackground={{ color: wash }}>
+      <UiEntity uiTransform={{ width, flexDirection: 'column', pointerFilter: 'block' }}>
+        <UiEntity uiTransform={{ width, height: compact ? 54 : 76, flexDirection: 'row', alignItems: 'center',
+          justifyContent: 'space-between', pointerFilter: 'none' }}>
+          <Label value="LEADERBOARD" color={BONE} fontSize={compact ? 40 : 64} textAlign="middle-left"
+            uiTransform={{ width: width - 116, height: compact ? 54 : 76 }} />
+          {action('CLOSE', close)}
         </UiEntity>
-        <Label value="Attempts to beat the Landlord for the first time" color={UI.textDim}
-          fontSize={compact ? 14 : 16} textWrap="wrap" textAlign="middle-left"
-          uiTransform={{ width: innerWidth, height: 34, margin: { bottom: 8 }, pointerFilter: 'none' }} />
-        {message && (
-          <Label value={message} color={UI.textDim} fontSize={16}
-            uiTransform={{ width: innerWidth, height: 48, pointerFilter: 'none' }} />
-        )}
+        <Label value="HIGHEST LEVEL BEATEN · THEN THE FASTEST WIN" color={BLOOD} fontSize={compact ? 15 : 20} textAlign="middle-left"
+          uiTransform={{ width, height: 30, margin: { bottom: 10 } }} />
+        {message ? <Label value={message} color={BONE_DIM} fontSize={22} textAlign="middle-left" uiTransform={{ width, height: 56 }} /> : null}
         {board.rows.length > 0 && (
-          <UiEntity uiTransform={{ width: innerWidth, height: 24, flexDirection: 'row', alignItems: 'center', pointerFilter: 'none' }}>
-            <Label value="Rank" color={UI.textDim} fontSize={13} uiTransform={{ width: rankWidth, height: 24 }} />
-            <Label value="Player" color={UI.textDim} fontSize={13} textAlign="middle-left"
-              uiTransform={{ width: nameWidth, height: 24 }} />
-            <Label value="Attempts" color={UI.textDim} fontSize={13} uiTransform={{ width: countWidth, height: 24 }} />
+          <UiEntity uiTransform={{ width, height: 26, flexDirection: 'row', alignItems: 'center', pointerFilter: 'none' }}>
+            <Label value="#" color={BONE_DIM} fontSize={15} textAlign="middle-left" uiTransform={{ width: rankWidth, height: 26 }} />
+            <Label value="FIGHTER" color={BONE_DIM} fontSize={15} textAlign="middle-left" uiTransform={{ width: nameWidth, height: 26 }} />
+            <Label value="LEVEL" color={BONE_DIM} fontSize={15} textAlign="middle-center" uiTransform={{ width: levelWidth, height: 26 }} />
+            <Label value="TIME" color={BONE_DIM} fontSize={15} textAlign="middle-right" uiTransform={{ width: timeWidth, height: 26 }} />
           </UiEntity>
         )}
         {board.rows.map((row, index) => (
-          <UiEntity key={board.page * LEADERBOARD_PAGE_SIZE + index}
-            uiTransform={{ width: innerWidth, height: 45, flexDirection: 'row', alignItems: 'center',
-              margin: { bottom: 4 }, pointerFilter: 'none' }} uiBackground={panelBg(rowFill)}>
-            <Label value={String(board.page * LEADERBOARD_PAGE_SIZE + index + 1)} color={UI.warn} fontSize={17}
-              uiTransform={{ width: rankWidth, height: 24 }} />
-            <UiEntity uiTransform={{ width: nameWidth, height: 41, flexDirection: 'column', justifyContent: 'center' }}>
-              <Label value={row.name} color={UI.text} fontSize={16} textAlign="middle-left" textWrap="nowrap"
-                uiTransform={{ width: nameWidth, height: 20, overflow: 'hidden' }} />
-              <Label value={row.wallet} color={UI.textDim} fontSize={12} textAlign="middle-left"
-                uiTransform={{ width: nameWidth, height: 17 }} />
+          <UiEntity key={board.page * LEADERBOARD_PAGE_SIZE + index} uiTransform={{ width, flexDirection: 'column', pointerFilter: 'none' }}>
+            <UiEntity uiTransform={{ width, height: 1, pointerFilter: 'none' }} uiBackground={{ color: rule }} />
+            <UiEntity uiTransform={{ width, height: compact ? 46 : 56, flexDirection: 'row', alignItems: 'center', pointerFilter: 'none' }}>
+              <Label value={String(board.page * LEADERBOARD_PAGE_SIZE + index + 1)} color={BLOOD} fontSize={compact ? 26 : 36}
+                textAlign="middle-left" uiTransform={{ width: rankWidth, height: 46 }} />
+              <UiEntity uiTransform={{ width: nameWidth, height: 46, flexDirection: 'column', justifyContent: 'center', pointerFilter: 'none' }}>
+                <Label value={row.name.toUpperCase()} color={BONE} fontSize={compact ? 19 : 24} textAlign="middle-left" textWrap="nowrap"
+                  uiTransform={{ width: nameWidth, height: 28, overflow: 'hidden' }} />
+                <Label value={row.wallet} color={BONE_DIM} fontSize={12} textAlign="middle-left" uiTransform={{ width: nameWidth, height: 16 }} />
+              </UiEntity>
+              <Label value={String(row.level)} color={BLOOD} fontSize={compact ? 30 : 40} textAlign="middle-center"
+                uiTransform={{ width: levelWidth, height: 46 }} />
+              <Label value={levelTime(row.ms)} color={BONE} fontSize={compact ? 20 : 26} textAlign="middle-right"
+                uiTransform={{ width: timeWidth, height: 46 }} />
             </UiEntity>
-            <Label value={String(row.attempts)} color={UI.text} fontSize={18} uiTransform={{ width: countWidth, height: 24 }} />
           </UiEntity>
         ))}
         {(board.page > 0 || board.hasNext || board.state === 'unavailable') && (
-          <UiEntity uiTransform={{ width: innerWidth, flexDirection: 'row', justifyContent: 'space-between',
-            margin: { top: 12 }, pointerFilter: 'none' }}>
-            <UiEntity uiTransform={{ width: 92 }}>
-              {board.page > 0 && action('Previous', () => loadLeaderboard(board.page - 1))}
+          <UiEntity uiTransform={{ width, flexDirection: 'row', justifyContent: 'space-between', margin: { top: 14 }, pointerFilter: 'none' }}>
+            <UiEntity uiTransform={{ width: 104, pointerFilter: 'none' }}>
+              {board.page > 0 && action('PREVIOUS', () => loadLeaderboard(board.page - 1))}
             </UiEntity>
-            {board.state === 'unavailable' ? action('Retry', () => loadLeaderboard(board.page))
-              : board.hasNext && action('Next', () => loadLeaderboard(board.page + 1))}
+            {board.state === 'unavailable' ? action('RETRY', () => loadLeaderboard(board.page))
+              : board.hasNext && action('NEXT', () => loadLeaderboard(board.page + 1))}
           </UiEntity>
         )}
       </UiEntity>

@@ -5,6 +5,28 @@ export const VICTORY_SECOND_POSE_MS = 8_200
 export const VICTORY_TITLE_MS = 2_500
 export const VICTORY_CARD_MS = 7_400
 export const VICTORY_FIRE_MS = 2_350
+export const VICTORY_CHANT_MS = 2_400
+export const VICTORY_CHANT_CLIP_MS = 11_100
+export const VICTORY_MUSIC_LEVEL = .6
+export const VICTORY_MUSIC_UNDER_CHANT = .24
+export const CHANT_WORDS = ['RENT', 'IS', 'PAID!'] as const
+const CHANT_STARTS = [250, 1900, 3500, 5000, 6450, 8100, 9700] as const
+const CHANT_SYLLABLES = [0, 430, 850] as const
+const CHANT_PUNCH_MS = 280
+
+export function chantBeat(ageMs: number): { lit: number; punch: number } | null {
+  const t = ageMs - VICTORY_CHANT_MS
+  if (t < 0 || ageMs >= VICTORY_DURATION_MS) return null
+  let start = -1
+  for (const at of CHANT_STARTS) if (t >= at) start = at
+  if (start < 0) return { lit: 0, punch: 0 }
+  const local = t - start
+  const paid = CHANT_SYLLABLES[2]
+  return {
+    lit: CHANT_SYLLABLES.filter(offset => local >= offset).length,
+    punch: local >= paid ? Math.max(0, 1 - (local - paid) / CHANT_PUNCH_MS) : 0
+  }
+}
 
 export type VictoryStyle = 0 | 1
 export interface VictoryFrame { ageMs: number; style: VictoryStyle }
@@ -42,7 +64,7 @@ export function winnerCamera(frame: VictoryFrame, player: Point, facing: number,
   const turn = age / (VICTORY_DURATION_MS - VICTORY_KO_MS)
   const close = smooth(age / 4_200)
   const heading = facing + side * (.55 + turn * Math.PI * 2.15)
-  const depth = 3.6 - 1.25 * close
+  const depth = (3.6 - 1.25 * close) * (1 - .07 * (chantBeat(frame.ageMs)?.punch ?? 0))
   const x = player.x + Math.sin(heading) * depth
   const z = player.z + Math.cos(heading) * depth
   const y = ring.y + .75 + .55 * close
@@ -58,4 +80,30 @@ export function victoryRank(seconds: number, drinks: number): string {
   if (seconds <= 75 && drinks === 0) return 'LANDLORD KILLER'
   if (seconds <= 120) return 'CHAMPION'
   return 'CONTENDER'
+}
+
+export const VICTORY_SLAMS = [
+  { key: 'title', at: 3_000, hold: 1_700 },
+  { key: 'level', at: 4_900, hold: 1_700 },
+  { key: 'time', at: 6_800, hold: 1_500 },
+  { key: 'hits', at: 8_500, hold: 1_400 },
+  { key: 'next', at: 10_100, hold: 3_000 }
+] as const
+export type VictorySlamKey = typeof VICTORY_SLAMS[number]['key']
+export const SLAM_IN_MS = 140
+export const SLAM_OUT_MS = 320
+
+export function slamCurve(sinceMs: number, holdMs: number): { alpha: number; scale: number } {
+  if (sinceMs < 0 || sinceMs >= holdMs) return { alpha: 0, scale: 1 }
+  const landing = Math.max(0, 1 - sinceMs / SLAM_IN_MS)
+  return { alpha: Math.max(0, Math.min(1, (sinceMs + 20) / 60, (holdMs - sinceMs) / SLAM_OUT_MS)), scale: 1 + 1.25 * landing * landing }
+}
+
+export function victorySlam(ageMs: number): { key: VictorySlamKey; index: number; alpha: number; scale: number } | null {
+  for (let index = 0; index < VICTORY_SLAMS.length; index += 1) {
+    const slam = VICTORY_SLAMS[index]!
+    const since = ageMs - slam.at
+    if (since >= 0 && since < slam.hold) return { key: slam.key, index, ...slamCurve(since, slam.hold) }
+  }
+  return null
 }

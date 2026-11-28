@@ -5,6 +5,7 @@ import {
 } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { getSceneInformation } from '~system/Runtime'
+import { npcAvatarId } from '@shared/stand-in'
 import { CENTRE_Z, CIRCLE_RADIUS_M, FIGHT_FLOOR_Y, SPAWN } from './layout'
 import { setNightDriveAudio } from './fight-night-sound'
 
@@ -124,7 +125,7 @@ function holdDriverSeat(drive: NightDrive, now: number): boolean {
 
 function dressFriend(entity: Entity, id: string): void {
   AvatarShape.create(entity, {
-    id, name: '', bodyShape: BASE + 'BaseMale', wearables: friendWearables,
+    id: npcAvatarId(id), name: '', bodyShape: BASE + 'BaseMale', wearables: friendWearables,
     skinColor: Color3.create(.58, .36, .28), hairColor: Color3.create(.07, .044, .035), emotes: [...emotes.values()]
   })
 }

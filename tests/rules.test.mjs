@@ -5,11 +5,12 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { AVERAGE, manyBouts, SHARP, SLOPPY } from './bout-bot.mjs'
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const out = mkdtempSync(join(tmpdir(), 'fight-night-rules-'))
 await build({
-  entryPoints: ['scrap-fight', 'pit-boss', 'pit-show', 'pit-queue', 'pit-audience'].map(name => join(root, `shared/${name}.ts`)),
+  entryPoints: ['scrap-fight', 'pit-boss', 'pit-show', 'pit-queue', 'pit-audience', 'stand-in', 'pit-victory'].map(name => join(root, `shared/${name}.ts`)),
   bundle: true, format: 'esm', platform: 'neutral', outdir: out, outExtension: { '.js': '.mjs' }, logLevel: 'silent'
 })
 const rules = await import(pathToFileURL(join(out, 'scrap-fight.mjs')).href)
@@ -17,6 +18,8 @@ const boss = await import(pathToFileURL(join(out, 'pit-boss.mjs')).href)
 const show = await import(pathToFileURL(join(out, 'pit-show.mjs')).href)
 const queue = await import(pathToFileURL(join(out, 'pit-queue.mjs')).href)
 const fans = await import(pathToFileURL(join(out, 'pit-audience.mjs')).href)
+const standIn = await import(pathToFileURL(join(out, 'stand-in.mjs')).href)
+const victory = await import(pathToFileURL(join(out, 'pit-victory.mjs')).href)
 
 const round = phase => boss.landlordTiming(phase)
 const fresh = (phase = 0) => rules.emptyScrapFight(0, 5, round(phase), 0, 2)
@@ -266,12 +269,12 @@ test('every move of the stand-in has a real, valid emote file', () => {
     assert.ok(existsSync(join(root, path)), `${move}: ${path} is missing`)
     const clip = emoteClip(path)
     assert.equal(clip.count, 1, `${move}: Decentraland needs exactly one animation`)
-    assert.equal(clip.stepped, 0, `${move}: stepped keys break once deployed`)
+    assert.equal(clip.stepped, 0, `${move}: needs linear keys`)
     assert.ok(holdMs <= clip.seconds * 1000 + 100, `${move}: held ${holdMs} ms, longer than its ${clip.seconds}s clip`)
   }
 })
 
-test('no move uses a clip that was looked at and rejected', () => {
+test('no move uses a retired clip', () => {
   const rejected = ['scrap_front_kick_emote', 'scrap_uppercut_emote', 'hit_knockback_emote', 'defend_emote']
   for (const [move, { path }] of Object.entries(show.FIGHTER_MOVES)) {
     assert.ok(!rejected.some(name => path.includes(name)), `${move} uses ${path}`)
@@ -286,12 +289,310 @@ test('dodges and the finisher reach the audience', () => {
   assert.equal(show.readShowEvent({ k: 'weave', dir: 'up' }), null)
 })
 
-test('no scene emote has stepped keys or more than one animation', () => {
+test('every scene emote is a single linear animation', () => {
   const files = readdirSync(join(root, 'emotes')).filter(name => name.endsWith('_emote.glb'))
   assert.ok(files.length > 40)
   for (const name of files) {
     const clip = emoteClip(`emotes/${name}`)
     assert.equal(clip.count, 1, `${name}: Decentraland needs exactly one animation`)
-    assert.equal(clip.stepped, 0, `${name}: run python scripts/linearize-emotes.py`)
+    assert.equal(clip.stepped, 0, `${name}: needs linear keys`)
   }
+})
+
+test('the stand-in is never rebuilt while its look stays the same', () => {
+  const bare = { body: 'body', skin: undefined, hair: undefined, eyes: undefined, wearables: [] }
+  const key = standIn.standInKey(bare)
+  for (let now = 0; now <= 60_000; now += 33) assert.equal(standIn.standInNeedsDress(key, 0, standIn.standInKey(bare), now), false)
+  const sameClothes = { ...bare, wearables: ['b', 'a'] }
+  assert.equal(standIn.standInKey(sameClothes), standIn.standInKey({ ...bare, wearables: ['a', 'b'] }))
+})
+
+test('a changed look dresses the stand-in once', () => {
+  const bare = { body: 'body', skin: undefined, hair: undefined, eyes: undefined, wearables: [] }
+  const full = { body: 'body', skin: { r: .5, g: .4, b: .3 }, hair: undefined, eyes: undefined, wearables: ['hat'] }
+  let worn = standIn.standInKey(bare)
+  let dressedAt = 0
+  let dresses = 0
+  for (let now = 33; now <= 20_000; now += 33) {
+    const key = standIn.standInKey(now < 500 ? bare : full)
+    if (!standIn.standInNeedsDress(worn, dressedAt, key, now)) continue
+    worn = key
+    dressedAt = now
+    dresses += 1
+  }
+  assert.equal(dresses, 1)
+  assert.ok(dressedAt >= standIn.STAND_IN_REDRESS_MS)
+})
+
+test('the stand-in swap waits a moment', () => {
+  assert.equal(standIn.standInCoversFighter(1000, 1000), false)
+  assert.equal(standIn.standInCoversFighter(1000, 1000 + standIn.STAND_IN_SWAP_MS - 1), false)
+  assert.equal(standIn.standInCoversFighter(1000, 1000 + standIn.STAND_IN_SWAP_MS), true)
+  assert.equal(standIn.standInGone(0, 99_999), false)
+  assert.equal(standIn.standInGone(5000, 5000 + standIn.STAND_IN_LOST_MS - 1), false)
+  assert.equal(standIn.standInGone(5000, 5000 + standIn.STAND_IN_LOST_MS), true)
+})
+
+test('only game files ship', () => {
+  const ignored = readFileSync(join(root, '.dclignore'), 'utf8').split(/\r?\n/).map(line => line.trim())
+  for (const entry of ['_private', 'scripts', 'tests', 'supabase', '*.md', '*.ts']) assert.ok(ignored.includes(entry), entry)
+})
+
+test('scene avatars use address-shaped ids', () => {
+  const ids = new Set()
+  for (let index = 0; index < 300; index += 1) {
+    const id = standIn.npcAvatarId(`the-pit-spectator-${index}`)
+    assert.match(id, /^0x[0-9a-f]{40}$/)
+    ids.add(id)
+  }
+  assert.equal(ids.size, 300)
+  assert.equal(standIn.npcAvatarId('fight-night-fighter'), standIn.npcAvatarId('fight-night-fighter'))
+})
+
+test('the warm-up plays every move once, slowly, then ends', () => {
+  const seen = []
+  let ended = 0
+  for (let now = 0; now <= 60_000; now += 100) {
+    const step = standIn.warmUpStep(0, now, 14)
+    if (step === 'done') ended ||= now
+    else if (step !== null && seen[seen.length - 1] !== step) seen.push(step)
+  }
+  assert.deepEqual(seen, Array.from({ length: 14 }, (_, i) => i))
+  assert.ok(ended >= standIn.WARM_UP_FIRST_MS + 14 * standIn.WARM_UP_STEP_MS)
+})
+
+test('the win chant lights RENT, IS, PAID in order, seven times, to the end', () => {
+  assert.equal(victory.chantBeat(victory.VICTORY_CHANT_MS - 1), null)
+  assert.equal(victory.chantBeat(victory.VICTORY_DURATION_MS), null)
+  let rounds = 0
+  let last = 0
+  let punched = false
+  for (let age = victory.VICTORY_CHANT_MS; age < victory.VICTORY_DURATION_MS; age += 10) {
+    const beat = victory.chantBeat(age)
+    assert.ok(beat && beat.lit >= 0 && beat.lit <= 3 && beat.punch >= 0 && beat.punch <= 1)
+    if (beat.punch > 0) {
+      assert.equal(beat.lit, 3, 'only PAID lands the punch')
+      punched = true
+    }
+    if (beat.lit < last) assert.equal(beat.lit, 1, 'a new round starts on RENT')
+    if (beat.lit === 3 && last !== 3) rounds += 1
+    last = beat.lit
+  }
+  assert.equal(rounds, 7)
+  assert.ok(punched)
+  assert.ok(victory.VICTORY_CHANT_MS + victory.VICTORY_CHANT_CLIP_MS >= victory.VICTORY_DURATION_MS - 200, 'the chant runs to the end')
+  assert.ok(victory.VICTORY_MUSIC_UNDER_CHANT <= victory.VICTORY_MUSIC_LEVEL / 2, 'the music ducks under the chant')
+  assert.deepEqual([...victory.CHANT_WORDS], ['RENT', 'IS', 'PAID!'])
+})
+
+test('every sound and image the scene names exists', () => {
+  const sources = []
+  const walk = dir => {
+    for (const name of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, name.name)
+      if (name.isDirectory()) walk(path)
+      else if (/\.tsx?$/.test(name.name)) sources.push(readFileSync(path, 'utf8'))
+    }
+  }
+  walk(join(root, 'src'))
+  walk(join(root, 'shared'))
+  const named = new Set(sources.join(' ').match(/(?:sounds|images)\/[a-z0-9/_-]+\.(?:mp3|wav|png|jpg)/g))
+  assert.ok(named.size > 10)
+  named.delete('sounds/scrap/bed.wav')
+  for (const path of named) assert.ok(existsSync(join(root, path)), `${path} is named in the code but is not in the folder`)
+})
+
+test('level 1 is the base fight', () => {
+  const first = boss.landlordTiming(0, 1)
+  assert.deepEqual([first.speed, first.theirHp, first.jabDamage, first.crossDamage, first.heavyDamage, first.knockdownCount], [1, 15, .7, 1.2, 1.7, 7])
+  assert.deepEqual(boss.landlordBars(1), { first: 15, back: 11, last: 2 })
+  assert.deepEqual(boss.landlordTiming(0), boss.landlordTiming(0, 1))
+  for (const odd of [0, -3, NaN, undefined]) assert.equal(boss.landlordLevel(odd).level, 1)
+  assert.equal(boss.landlordLevel(99).level, boss.LANDLORD_LEVELS)
+})
+
+test('every level is harder than the one before, on every dial', () => {
+  assert.equal(boss.LANDLORD_LEVELS, 10)
+  for (let level = 2; level <= boss.LANDLORD_LEVELS; level += 1) {
+    const [easier, harder] = [boss.landlordLevel(level - 1), boss.landlordLevel(level)]
+    assert.ok(harder.pace < easier.pace && harder.damage > easier.damage && harder.health > easier.health, `level ${level}`)
+    assert.ok(harder.count <= easier.count && harder.count >= 4, `level ${level} count`)
+    assert.ok(boss.landlordBars(level).first >= boss.landlordBars(level - 1).first)
+    assert.ok(boss.landlordBars(level).back >= boss.landlordBars(level - 1).back)
+    for (const phase of [0, 1, 2]) {
+      assert.ok(boss.landlordTiming(phase, level).heavyDamage > boss.landlordTiming(phase, level - 1).heavyDamage)
+      assert.equal(boss.landlordTiming(phase, level).pattern, boss.landlordTiming(phase, 1).pattern)
+    }
+  }
+  assert.ok(boss.landlordTiming(2, 10).heavyDamage < rules.SCRAP_FIGHT_YOUR_HP / 2, 'one big hit never takes half your health')
+})
+
+test('a fighter who blocks and dodges everything beats every level in time', () => {
+  let last = 0
+  for (let level = 1; level <= boss.LANDLORD_LEVELS; level += 1) {
+    const sharp = manyBouts(rules, boss, level, SHARP, 8)
+    assert.equal(sharp.winRate, 1, `level ${level} must be beatable`)
+    assert.ok(sharp.seconds < 120, `level ${level} takes ${sharp.seconds}s, the clock is 180s`)
+    assert.ok(sharp.seconds >= last - 4, `level ${level} should not be quicker than level ${level - 1}`)
+    last = sharp.seconds
+  }
+})
+
+test('the ladder climbs: an average fighter starts safe and ends on a coin flip', () => {
+  const first = manyBouts(rules, boss, 1, AVERAGE, 40)
+  const middle = manyBouts(rules, boss, 5, AVERAGE, 40)
+  const top = manyBouts(rules, boss, 10, AVERAGE, 40)
+  assert.ok(first.winRate >= .9, `level 1: ${first.winRate}`)
+  assert.ok(middle.winRate >= .6 && middle.winRate <= first.winRate, `level 5: ${middle.winRate}`)
+  assert.ok(top.winRate >= .2 && top.winRate <= .8, `level 10: ${top.winRate}`)
+  assert.ok(top.hpLeft < first.hpLeft)
+  assert.ok(manyBouts(rules, boss, 1, SLOPPY, 40).winRate >= .4)
+  assert.ok(manyBouts(rules, boss, 10, SLOPPY, 40).winRate <= .1)
+})
+
+test('the board ranks by highest level, then fastest time, and the server sets the level', () => {
+  const sql = readFileSync(join(root, 'supabase/migrations/20261128190000_fight_night_levels.sql'), 'utf8')
+  const edge = readFileSync(join(root, 'supabase/functions/fight-night-leaderboard/index.ts'), 'utf8')
+  assert.match(edge, /order: 'best_level\.desc,best_ms\.asc\.nullslast,best_at\.asc,wallet\.asc'/)
+  assert.match(sql, /least\(greatest\(coalesce\(p_level, 1\), 1\), allowed\)/, 'a client cannot start above its next level')
+  assert.match(sql, /allowed := least\(10, player\.best_level \+ 1\)/)
+  assert.match(sql, /p_ms <= gap_ms \+ 5000/, 'a claimed time cannot be shorter than the server saw')
+  assert.match(sql, /gap_ms < 20000/)
+})
+
+test('watchers see the fighter at punching distance, never pulled across the ring', () => {
+  for (const gap of [1.3, 1.8, 2.12, 2.55, 2.7]) assert.equal(Math.round(standIn.standInShownGap(gap) * 100) / 100, standIn.STAND_IN_REACH_M, `gap ${gap}`)
+  assert.equal(standIn.standInShownGap(.9), .9)
+  assert.equal(standIn.standInShownGap(4.5), 4.5)
+  assert.equal(standIn.standInShownGap(9), 9)
+  let last = 0
+  for (let gap = .2; gap <= 6; gap += .05) {
+    const shown = standIn.standInShownGap(gap)
+    assert.ok(shown >= last - 1e-9 && shown <= gap + 1e-9, `gap ${gap}`)
+    last = shown
+  }
+  assert.equal(standIn.standInLunge(-1, 400), 0)
+  assert.equal(standIn.standInLunge(400, 400), 0)
+  assert.ok(Math.abs(standIn.standInLunge(200, 400) - standIn.STAND_IN_LUNGE_M) < 1e-9)
+})
+
+test('every move the Landlord is told to play exists in his model, and his waiting set is lively', () => {
+  const file = readFileSync(join(root, 'models/boss/landlord.glb'))
+  const model = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)).toString('utf8'))
+  const inModel = new Set(model.animations.map(animation => animation.name))
+  const source = readFileSync(join(root, 'src/boss.ts'), 'utf8')
+  const named = [...source.matchAll(/clip: '([a-z_0-9]+)'/g)].map(match => match[1])
+  assert.ok(named.length > 20)
+  for (const clip of named) assert.ok(inModel.has(clip), `${clip} is not an animation of the Landlord`)
+  const waiting = source.slice(source.indexOf('const LOBBY_GESTURES'), source.indexOf('const QUIET_GESTURES'))
+  const waitingClips = [...waiting.matchAll(/clip: '([a-z_0-9]+)'/g)].map(match => match[1])
+  assert.ok(waitingClips.length >= 12, 'he needs a dozen different waiting moves')
+  for (const still of ['lobby_scan', 'lobby_sway', 'lobby_chest']) assert.ok(!waitingClips.includes(still), `${still} is a near-standing move`)
+  assert.match(source, /const GLOATS: readonly/)
+})
+
+test('the heavy and the kick are worth their cost, and the Landlord hits no harder for it', () => {
+  const state = () => ({ ...fresh(), counterUntilMs: 0 })
+  const land = move => rules.scrapFightPunch({ state: { ...state(), counterUntilMs: START + 5000 }, nowMs: START + 100, timing: round(0), charge: .8, align: 1, reachOk: true, move }).damage
+  const punch = land('cross')
+  assert.ok(Math.abs(land('uppercut') / punch - 1.5) < 1e-9, 'heavy is 150% of a punch')
+  assert.ok(Math.abs(land('front_kick') / punch - 1.35) < 1e-9, 'kick is 135% of a punch')
+  assert.equal(rules.SCRAP_TURTLE_UPPER_DAMAGE, 1.18)
+  const source = readFileSync(join(root, 'shared/scrap-fight.ts'), 'utf8')
+  assert.ok(!/timing\.(jab|cross|heavy)Damage \* scrapMove\(/.test(source), 'his damage never reads the strength of your moves')
+})
+
+test('the win is told in slams, one at a time, inside the celebration', () => {
+  let last = -1
+  const seen = []
+  for (let age = 0; age <= victory.VICTORY_DURATION_MS; age += 20) {
+    const slam = victory.victorySlam(age)
+    if (!slam) continue
+    assert.ok(age >= victory.VICTORY_KO_MS, 'no slam over the knockout')
+    assert.ok(slam.alpha >= 0 && slam.alpha <= 1 && slam.scale >= 1 && slam.scale <= 2.3)
+    if (slam.index !== last) {
+      assert.ok(slam.scale > 1.6, 'every line lands big')
+      seen.push(slam.key)
+      last = slam.index
+    }
+  }
+  assert.deepEqual(seen, ['title', 'level', 'time', 'hits', 'next'])
+  const final = victory.VICTORY_SLAMS[victory.VICTORY_SLAMS.length - 1]
+  assert.ok(final.at + final.hold <= victory.VICTORY_DURATION_MS)
+  assert.equal(victory.slamCurve(700, 1700).scale, 1)
+})
+
+test('the win and game-over screens use slam text only', () => {
+  const fightUi = readFileSync(join(root, 'src/plugins/scrap-fight-ui.tsx'), 'utf8')
+  const view = fightUi.slice(fightUi.indexOf('function victoryView('), fightUi.indexOf('export function ScrapFightRoot('))
+  assert.ok(view.length > 400)
+  assert.ok(!/panelBg|GREEN|UI\.warn/.test(view), 'the win screen is slams only')
+  for (const name of ['src/chant-banner.tsx', 'src/slam-text.tsx']) {
+    const source = readFileSync(join(root, name), 'utf8')
+    assert.ok(!/panelBg|FIGHT_FONT|1, \.84, \.3/.test(source), name)
+  }
+})
+
+test('he takes a jab, a cross, a kick and a countered heavy in four different ways', () => {
+  const land = (move, counter) => rules.scrapFightPunch({
+    state: { ...fresh(), counterUntilMs: counter ? START + 5000 : 0 }, nowMs: START + 100,
+    timing: { ...round(0), pattern: { id: 'boss', read: '', beats: [{ kind: 'open', ms: 4000 }] } },
+    charge: .8, align: 1, reachOk: true, move
+  }).damage
+  assert.equal(boss.landlordHitReaction(land('jab', false)), 'light')
+  assert.equal(boss.landlordHitReaction(land('cross', false)), 'medium')
+  assert.equal(boss.landlordHitReaction(land('front_kick', false)), 'heavy')
+  assert.equal(boss.landlordHitReaction(land('uppercut', true)), 'huge')
+  const source = readFileSync(join(root, 'src/boss.ts'), 'utf8')
+  const reaction = source.slice(source.indexOf("if (fx.kind === 'landed')"), source.indexOf("if (show.breatherAt) continue"))
+  assert.equal(reaction.split("play('hurt')").length - 1, 1, 'the full knockback is kept for the biggest hits only')
+  for (const clip of ['guard_slip_left', 'idle_hurt', 'dizzy']) assert.ok(reaction.includes(clip), clip)
+})
+
+test('stepping back never turns the camera away; looking around is asked for', () => {
+  const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
+  const tick = fight.slice(fight.indexOf('function tickBreakaway('), fight.indexOf('export function scrapBossPhase('))
+  assert.ok(!/IA_BACKWARD|retreatMovingUntil/.test(tick), 'no break-away from walking backward')
+  assert.match(tick, /BREAKAWAY_GAP_M/)
+  assert.match(fight, /IA_ACTION_5, PointerEventType\.PET_DOWN\)\) scrapUiBreakaway\(\)/)
+  assert.match(fight, /cameraTarget: Vector3\.create\(him\.x/)
+})
+
+test('a knockout is a show for him: the fighter and every watcher start the same one', () => {
+  assert.match(readFileSync(join(root, 'src/bout.ts'), 'utf8'), /fx\.kind === 'lost'\)\) startDefeatShow\(\)/)
+  assert.match(readFileSync(join(root, 'src/ringside-show.ts'), 'utf8'), /startDefeatShow\(\)/)
+  const show = readFileSync(join(root, 'src/defeat-fx.ts'), 'utf8')
+  for (const part of ['crowd-jeer.mp3', 'hurt-heavy.wav', 'wildCrowd(', 'stormRing(', 'quakeIsland(']) assert.ok(show.includes(part), part)
+})
+
+test('every font the scene names ships with its licence', () => {
+  const kit = readFileSync(join(root, 'src/ui-kit.ts'), 'utf8')
+  const fonts = [...kit.matchAll(/'(fonts\/[a-z0-9-]+\.ttf)'/g)].map(match => match[1])
+  assert.deepEqual(fonts, ['fonts/anton-regular.ttf'])
+  for (const font of fonts) {
+    const file = readFileSync(join(root, font))
+    assert.equal(file.readUInt32BE(0), 0x00010000, `${font} is not a TrueType file`)
+  }
+  for (const licence of ['fonts/OFL-anton.txt']) {
+    assert.match(readFileSync(join(root, licence), 'utf8'), /SIL Open Font License, Version 1\.1/)
+  }
+  const slam = readFileSync(join(root, 'src/slam-text.tsx'), 'utf8')
+  assert.match(slam, /fontSrc: DISPLAY_FONT/)
+})
+
+test('every screen speaks one type and one palette', () => {
+  const kit = readFileSync(join(root, 'src/ui-kit.ts'), 'utf8')
+  assert.match(kit, /export const FIGHT_FONT = 'fonts\/anton-regular\.ttf'/)
+  assert.match(kit, /const dark = color\.r < DARK_BELOW && color\.g < DARK_BELOW && color\.b < DARK_BELOW/, 'dark panels are not drawn')
+  const label = readFileSync(join(root, 'src/fight-label.tsx'), 'utf8')
+  assert.match(label, /INK\.r, INK\.g, INK\.b/, 'every label carries an ink shadow')
+  const screens = ['src/ui.tsx', 'src/leaderboard-ui.tsx', 'src/pickup-ui.tsx', 'src/plugins/scrap-fight-ui.tsx', 'src/plugins/scrap-hud-kit.tsx']
+  for (const name of screens) {
+    const source = readFileSync(join(root, name), 'utf8')
+    assert.ok(/FightLabel as Label/.test(source), `${name} must use the shared label`)
+    assert.ok(!/alegreya|font="serif"\s*\/>|Color4\.create\(\.45, 1, \.55|Color4\.create\(0\.35, 1, 0\.48/.test(source), `${name} carries an old colour or font`)
+  }
+  const bars = readFileSync(join(root, 'shared/scrap-bar.ts'), 'utf8')
+  assert.ok(!/g: 1,/.test(bars), 'no green bar')
+  assert.ok(!existsSync(join(root, 'fonts/alegreya-italic.ttf')))
 })

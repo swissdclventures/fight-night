@@ -8,6 +8,26 @@ export const LANDLORD_GROUND_KICKS = 3
 export const LANDLORD_LAST_STAND_HP = 2
 export const LANDLORD_KNOCKDOWN_COUNT = 7
 export const LANDLORD_PHASE_CALL = ['', 'NOW HE IS ANGRY', 'LAST STAND'] as const
+export const LANDLORD_LEVELS = 10
+export const LANDLORD_FIRST_HP = 15
+const HARDEST = { pace: .76, damage: 1.8, health: 1.8, count: 4 }
+
+export interface LandlordLevel { level: number; pace: number; damage: number; health: number; count: number }
+
+export function landlordLevel(level: number): LandlordLevel {
+  const rung = Math.max(1, Math.min(LANDLORD_LEVELS, Math.round(level) || 1))
+  const climb = (rung - 1) / (LANDLORD_LEVELS - 1)
+  const toward = (hardest: number, from = 1): number => from + (hardest - from) * climb
+  return {
+    level: rung, pace: toward(HARDEST.pace), damage: toward(HARDEST.damage), health: toward(HARDEST.health),
+    count: Math.round(toward(HARDEST.count, LANDLORD_KNOCKDOWN_COUNT))
+  }
+}
+
+export function landlordBars(level: number): { first: number; back: number; last: number } {
+  const { health } = landlordLevel(level)
+  return { first: Math.round(LANDLORD_FIRST_HP * health), back: Math.round(LANDLORD_RETURN_HP * health), last: LANDLORD_LAST_STAND_HP }
+}
 
 const patterns: readonly ScrapPattern[] = [
   {
@@ -53,20 +73,29 @@ const patterns: readonly ScrapPattern[] = [
   }
 ]
 
-export function landlordTiming(phase: LandlordPhase): ScrapFightTiming {
+export function landlordTiming(phase: LandlordPhase, level = 1): ScrapFightTiming {
+  const rung = landlordLevel(level)
   return {
-    speed: 1,
-    theirHp: 15,
-    jabDamage: phase === 0 ? .7 : .8,
-    crossDamage: phase === 0 ? 1.2 : 1.3,
-    heavyDamage: phase === 2 ? 2 : 1.7,
+    speed: rung.pace,
+    theirHp: landlordBars(level).first,
+    jabDamage: (phase === 0 ? .7 : .8) * rung.damage,
+    crossDamage: (phase === 0 ? 1.2 : 1.3) * rung.damage,
+    heavyDamage: (phase === 2 ? 2 : 1.7) * rung.damage,
     punish: true,
     missStamina: 6,
-    knockdownCount: LANDLORD_KNOCKDOWN_COUNT,
+    knockdownCount: rung.count,
     pattern: patterns[phase]!
   }
 }
 
 export function landlordPhaseFor(knockdowns: number): LandlordPhase {
   return knockdowns >= 2 ? 2 : knockdowns === 1 ? 1 : 0
+}
+
+export type LandlordHit = 'light' | 'medium' | 'heavy' | 'huge'
+export const LANDLORD_HIT_STEPS = { medium: 1.5, heavy: 2.1, huge: 2.8 } as const
+
+export function landlordHitReaction(damage: number): LandlordHit {
+  return damage >= LANDLORD_HIT_STEPS.huge ? 'huge' : damage >= LANDLORD_HIT_STEPS.heavy ? 'heavy'
+    : damage >= LANDLORD_HIT_STEPS.medium ? 'medium' : 'light'
 }

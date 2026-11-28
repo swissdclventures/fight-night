@@ -1,4 +1,4 @@
-import { CameraModeArea, CameraType, engine, Entity, MainCamera, Transform, VirtualCamera } from '@dcl/sdk/ecs'
+import { AudioSource, CameraModeArea, CameraType, engine, Entity, MainCamera, Transform, VirtualCamera } from '@dcl/sdk/ecs'
 import { Quaternion, Vector3 } from '@dcl/sdk/math'
 import { scrapTouchControls } from './plugins/scrap-platform'
 import { movePlayerTo } from '~system/RestrictedActions'
@@ -13,6 +13,7 @@ import {
   consumeScrapFightResult,
   ensureScrapFightSystem,
   scrapBossAdvanceSpeed,
+  scrapBossLevel,
   scrapBossPhase,
   scrapFightCounters,
   scrapFightHook,
@@ -20,6 +21,8 @@ import {
   scrapDrinkOffer,
   scrapFightIntroOn,
   scrapVictoryFrame,
+  scrapVictoryStats,
+  setScrapBossLevel,
   syncScrapFight
 } from './plugins/scrap-fight'
 import { applyBossFx, beginBossBout, bossActor, endBossBout, presentBoss, tickBoss } from './boss'
@@ -31,8 +34,9 @@ import { showEventsFrom } from '@shared/pit-show'
 import { tickRingsideShow } from './ringside-show'
 import { watchFighter } from './fighter-proxy'
 import { presentVictory } from './victory-fx'
+import { startDefeatShow, stopDefeatShow } from './defeat-fx'
 import { setFightIntensity } from './fight-night-sound'
-import { recordLeaderboardStart, recordLeaderboardWin, tickLeaderboard, type LeaderboardAttempt } from './leaderboard'
+import { playerLevel, recordLeaderboardStart, recordLeaderboardWin, tickLeaderboard, type LeaderboardAttempt } from './leaderboard'
 import { flareArena, setArenaHeat } from './arena'
 import { closeSideFight, sideActor, sideFight, sideName, sideStillOutside, tickSideLink, type SideFight } from './side-scrap'
 import {
@@ -67,6 +71,9 @@ let watchedAttempt = ''
 let firstPersonArea: Entity | null = null
 let resolveAt = 0
 let nextRescueAt = 0
+let fellAt = 0
+let fellCue: Entity | null = null
+const FELL_NOTICE_MS = 5000
 let nextSpectatorMove = 0
 let sideSession: ScrapSession | null = null
 let sideResolvedAt = 0
@@ -96,8 +103,11 @@ function start(turn: PitTurn, nowMs: number): void {
   lastStarted = attemptKey(turn)
   localTurn = turn
   resolveAt = 0
+  const level = playerLevel()
+  setScrapBossLevel(level)
+  stopDefeatShow()
   session = newSession(turn, nowMs)
-  leaderboardAttempt = recordLeaderboardStart(nowMs, turn.name)
+  leaderboardAttempt = recordLeaderboardStart(nowMs, turn.name, level)
   beginBossBout()
   stirCrowd('enter')
   void movePlayerTo({
@@ -173,9 +183,19 @@ function tickSide(link: SideFight, now: number): boolean {
 }
 
 function recoverFromFall(position: { x: number; y: number; z: number }, distance: number, nowMs: number): boolean {
-  const underDeck = position.y < DECK_Y - RESCUE_DEPTH_M && distance < DECK_RADIUS_M + 9
+  const underDeck = position.y < DECK_Y - RESCUE_DEPTH_M && (distance < DECK_RADIUS_M + 9 || session !== null)
   if (!underDeck) return false
 
+  if (session && session.outcome !== 'player_win') {
+    fellAt = nowMs
+    if (fellCue === null) {
+      fellCue = engine.addEntity()
+      Transform.create(fellCue)
+    }
+    AudioSource.createOrReplace(fellCue, {
+      audioClipUrl: 'sounds/scrap/game-over.wav', playing: true, loop: false, volume: .6, global: true, currentTime: 0
+    })
+  }
   if (session) end(session.outcome === 'player_win' ? 'won' : 'lost')
   if (sideFight()) stopSide()
   onDeck = false
@@ -184,6 +204,11 @@ function recoverFromFall(position: { x: number; y: number; z: number }, distance
     sendToEntrance()
   }
   return true
+}
+
+export function fallNotice(now: number): number {
+  const age = now - fellAt
+  return fellAt > 0 && age < FELL_NOTICE_MS ? Math.min(1, age / 150, (FELL_NOTICE_MS - age) / 500) : 0
 }
 
 let watchCam: Entity | null = null
@@ -268,7 +293,9 @@ function tick(dt: number): void {
   onDeck = Math.abs(me.position.y - DECK_Y) < 1.1 && distance <= DECK_RADIUS_M
   const mine = turn !== null && turn.id === localQueueId()
   const watching = turn?.fighting === true && !mine
-  watchFighter(turn && watching && !session ? turn : null, nowMs, !!turn && watching && watchedGuard(turn, nowMs))
+  const seen = turn && watching ? watchedStats(turn, nowMs) : null
+  watchFighter(turn && watching && !session ? turn : null, nowMs, !!turn && watching && watchedGuard(turn, nowMs),
+    seen && seen.youMax > 0 ? seen.you : null)
   if (!session) {
     presentFloorDrink(watching ? watchedDrink(turn, nowMs) : null)
     presentLastResortCrowd(watching ? watchedLastResort(turn, nowMs) : null, false, watching ? turn.id : undefined)
@@ -345,10 +372,11 @@ function tick(dt: number): void {
   applyBossFx(effects, nowMs)
   const moment: CrowdMoment | undefined =
     effects.some(fx => fx.kind === 'ko' || fx.kind === 'knockdown' || fx.kind === 'lost') ? 'down'
-      : effects.some(fx => fx.kind === 'hurt' && fx.heavy || fx.kind === 'landed' && fx.charge > .75) ? 'hit'
+      : effects.some(fx => fx.kind === 'hurt' && fx.heavy || fx.kind === 'landed' && fx.charge > .75 || fx.kind === 'ground_kick') ? 'hit'
       : undefined
   const fallen = effects.some(fx => fx.kind === 'lost') ? 'player' : 'boss'
   if (moment) stirCrowd(moment, fallen)
+  if (effects.some(fx => fx.kind === 'lost')) startDefeatShow()
   if (moment === 'down' || effects.some(fx => fx.kind === 'enrage')) flareArena()
   setFightIntensity(scrapBossPhase())
   tickBoss(nowMs, dt, true, scrapBossAdvanceSpeed(nowMs))
@@ -365,7 +393,7 @@ function tick(dt: number): void {
     const counters = scrapFightCounters()
     broadcastFight(localTurn, nowMs, drink, resort, moment, victory, {
       you: Math.max(0, view.yourHp), youMax: view.yourMax, him: Math.max(0, view.theirHp), himMax: view.theirMax,
-      downs: view.knockdowns, leftMs: view.timeLeftMs ?? 0, landed: counters.landed, hurt: counters.hurt, phase: scrapBossPhase(), guard: view.dodging ? 1 : 0
+      downs: view.knockdowns, leftMs: view.timeLeftMs ?? 0, landed: counters.landed, hurt: counters.hurt, phase: scrapBossPhase(), guard: view.dodging ? 1 : 0, level: scrapBossLevel()
     }, scrapFightHook(nowMs), showEventsFrom(effects), fallen)
   }
 
@@ -376,7 +404,7 @@ function tick(dt: number): void {
     return
   }
   if (result && session.phase === 'fight') {
-    if (result === 'player_win') recordLeaderboardWin(leaderboardAttempt)
+    if (result === 'player_win') recordLeaderboardWin(leaderboardAttempt, scrapVictoryStats().ms)
     session = { ...session, phase: 'resolve', outcome: result }
     resolveAt = nowMs + (result === 'player_win' ? WIN_HOLD_MS : RESULT_HOLD_MS)
   }

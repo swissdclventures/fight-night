@@ -101,9 +101,36 @@ if (!/acceptReaction\(/.test(audience)) {
   fail('src/audience.ts: every reaction must pass the per-visitor limit.')
 }
 
+if (/landlordTiming\((0|phase)\)/.test(fight) || !/landlordTiming\(0, bossLevel\)/.test(fight) || !/landlordTiming\(phase, bossLevel\)/.test(fight)) {
+  fail('src/plugins/scrap-fight.ts: every Landlord round must be built for the level of the fighter.')
+}
+for (const name of filesWith('LANDLORD_RETURN_HP')) {
+  if (name.startsWith('src/')) fail(`${name}: read the round bars from landlordBars(level), not the level 1 constant.`)
+}
+const boardFile = text.get('src/leaderboard.ts') ?? ''
+if (/\?wallet=|[?&]address=/.test(boardFile) || !/signedFetch/.test(boardFile)) {
+  fail('src/leaderboard.ts: a wallet is only ever sent in a signed request, never in a web address.')
+}
 const proxyFile = text.get('src/fighter-proxy.ts') ?? ''
 if (/triggerSceneEmote/.test(proxyFile) || !/expressionTriggerId/.test(proxyFile)) {
-  fail('src/fighter-proxy.ts: spectators see the fighter through a scene-driven stand-in, not through engine emote sync.')
+  fail('src/fighter-proxy.ts: the fighter stand-in plays its moves by expression trigger.')
+}
+if (count(proxyFile, 'AvatarShape.createOrReplace(') !== 1 || !/standInNeedsDress\(/.test(proxyFile) ||
+    !/standInCoversFighter\(/.test(proxyFile)) {
+  fail('src/fighter-proxy.ts: the stand-in is dressed once and again only when its look changes (shared/stand-in.ts).')
+}
+if (!/proxy\.fallen && move !== 'collapse'/.test(proxyFile) || !/health <= 0 && !proxy\.fallen/.test(proxyFile)) {
+  fail('src/fighter-proxy.ts: a knocked-out fighter falls from the fight state itself and stays down until the next bout.')
+}
+if (!/standInShownGap\(/.test(proxyFile)) fail('src/fighter-proxy.ts: watchers must see the fighter at punching distance.')
+for (const [name, source] of text) {
+  const made = count(source, 'AvatarShape.create(') + count(source, 'AvatarShape.createOrReplace(')
+  if (made && count(source, 'npcAvatarId(') < made) {
+    fail(`${name}: every scene avatar needs id: npcAvatarId(...).`)
+  }
+}
+for (const name of filesWith('AvatarShape.createOrReplace(')) {
+  if (name !== 'src/fighter-proxy.ts') fail(`${name}: create an avatar once and change fields with getMutable.`)
 }
 if (!/fighterMove\(event\.move/.test(text.get('src/ringside-show.ts') ?? '')) {
   fail('src/ringside-show.ts: every attack event must be played on the fighter stand-in.')

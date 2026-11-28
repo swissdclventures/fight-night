@@ -1,5 +1,6 @@
 import { engine, PlayerIdentityData, RealmInfo } from '@dcl/sdk/ecs'
 import { signedFetch } from '~system/SignedFetch'
+import { LANDLORD_LEVELS, landlordLevel } from '@shared/pit-boss'
 
 const ENDPOINT = 'https://data.swissverse.org/functions/v1/fight-night-leaderboard'
 export const LEADERBOARD_PAGE_SIZE = 6
@@ -7,7 +8,8 @@ export const LEADERBOARD_PAGE_SIZE = 6
 interface LeaderboardRow {
   name: string
   wallet: string
-  attempts: number
+  level: number
+  ms: number | null
 }
 
 interface LeaderboardPage {
@@ -23,10 +25,12 @@ export interface LeaderboardAttempt {
   name: string
 }
 
-const pending: { attempt: LeaderboardAttempt; action: 'start' | 'win'; tries: number; nextAt: number }[] = []
+type Action = 'start' | 'win' | 'me'
+const pending: { attempt: LeaderboardAttempt; action: Action; level?: number; ms?: number; tries: number; nextAt: number }[] = []
 let writing = false
 let page: LeaderboardPage = { page: 0, state: 'loading', rows: [], hasNext: false }
 let readVersion = 0
+let standing = { wallet: '', level: 1, best: 0 }
 
 function wallet(): string | null {
   const realm = RealmInfo.getOrNull(engine.RootEntity)
@@ -36,23 +40,52 @@ function wallet(): string | null {
     ? address : null
 }
 
-export function recordLeaderboardStart(now: number, name: string): LeaderboardAttempt | null {
+function attemptFor(address: string, now: number, name: string): LeaderboardAttempt {
+  const nonce = Math.random().toString(36).slice(2).padEnd(12, '0')
+  return { id: `${now.toString(36)}-${nonce}`, wallet: address, name }
+}
+
+export function playerLevel(): number {
+  return standing.wallet && standing.wallet === wallet() ? standing.level : 1
+}
+
+export function playerBestLevel(): number {
+  return standing.wallet && standing.wallet === wallet() ? standing.best : 0
+}
+
+export function recordLeaderboardStart(now: number, name: string, level: number): LeaderboardAttempt | null {
   const address = wallet()
   if (!address) return null
-  const nonce = Math.random().toString(36).slice(2).padEnd(12, '0')
-  const attempt = { id: `${now.toString(36)}-${nonce}`, wallet: address, name }
-  pending.push({ attempt, action: 'start', tries: 0, nextAt: 0 })
+  const attempt = attemptFor(address, now, name)
+  pending.push({ attempt, action: 'start', level: landlordLevel(level).level, tries: 0, nextAt: 0 })
   return attempt
 }
 
-export function recordLeaderboardWin(attempt: LeaderboardAttempt | null): void {
-  if (attempt) pending.push({ attempt, action: 'win', tries: 0, nextAt: 0 })
+export function recordLeaderboardWin(attempt: LeaderboardAttempt | null, ms: number): void {
+  if (attempt) pending.push({ attempt, action: 'win', ms: Math.max(1, Math.round(ms)), tries: 0, nextAt: 0 })
+}
+
+function readStanding(address: string, body: string | undefined): void {
+  try {
+    const data = JSON.parse(body ?? '') as { level?: unknown; best?: unknown }
+    const level = Number(data.level)
+    const best = Number(data.best)
+    if (!Number.isInteger(level) || level < 1 || level > LANDLORD_LEVELS) return
+    standing = { wallet: address, level, best: Number.isInteger(best) && best >= 0 && best <= LANDLORD_LEVELS ? best : 0 }
+  } catch {
+    return
+  }
 }
 
 export function tickLeaderboard(now: number): void {
+  const address = wallet()
+  if (address && standing.wallet !== address && !pending.some(event => event.action === 'me' && event.attempt.wallet === address)) {
+    standing = { wallet: '', level: 1, best: 0 }
+    pending.unshift({ attempt: attemptFor(address, now, ''), action: 'me', tries: 0, nextAt: 0 })
+  }
   const event = pending[0]
   if (!event || writing || now < event.nextAt) return
-  if (wallet() !== event.attempt.wallet) {
+  if (address !== event.attempt.wallet) {
     pending.shift()
     return
   }
@@ -60,15 +93,24 @@ export function tickLeaderboard(now: number): void {
   const { id, name } = event.attempt
   void signedFetch({
     url: `${ENDPOINT}/${event.action}/${id}`,
-    init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }
+    init: {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, level: event.level, ms: event.ms })
+    }
   }).then(response => {
     if (response.status === 429 || response.status >= 500) throw Error(`status ${response.status}`)
     pending.shift()
+    if (response.ok) readStanding(event.attempt.wallet, response.body)
+    else if (event.action === 'me') standing = { wallet: event.attempt.wallet, level: 1, best: 0 }
     if (response.ok && event.action === 'win' && page.state === 'ready') loadLeaderboard(page.page)
     if (!response.ok) console.log(`[leaderboard] ${event.action} rejected (${response.status})`)
   }).catch(() => {
     event.tries += 1
     event.nextAt = Date.now() + Math.min(30_000, 1_000 * 2 ** event.tries)
+    if (event.action === 'me' && event.tries >= 4) {
+      pending.shift()
+      standing = { wallet: event.attempt.wallet, level: 1, best: 0 }
+    }
   }).then(() => { writing = false })
 }
 
@@ -77,7 +119,8 @@ function isRow(value: unknown): value is LeaderboardRow {
   const row = value as Partial<LeaderboardRow>
   return typeof row.name === 'string' && row.name.length <= 32 &&
     typeof row.wallet === 'string' && /^0x[0-9a-f]{4}…[0-9a-f]{4}$/.test(row.wallet) &&
-    Number.isSafeInteger(row.attempts) && row.attempts! > 0
+    Number.isSafeInteger(row.level) && row.level! >= 1 && row.level! <= LANDLORD_LEVELS &&
+    (row.ms === null || (Number.isSafeInteger(row.ms) && row.ms! > 0))
 }
 
 export function loadLeaderboard(number = 0): void {
@@ -96,4 +139,11 @@ export function loadLeaderboard(number = 0): void {
 
 export function leaderboardPage(): LeaderboardPage {
   return page
+}
+
+export function levelTime(ms: number | null): string {
+  if (ms === null) return '–'
+  const seconds = Math.round(ms / 100) / 10
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}:${(seconds - minutes * 60).toFixed(1).padStart(4, '0')}`
 }

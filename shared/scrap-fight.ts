@@ -28,6 +28,7 @@ export const SCRAP_TURTLE_UPPER_AFTER_MS = 2000;
 export const SCRAP_TURTLE_UPPER_TELL_MS = 750;
 export const SCRAP_TURTLE_UPPER_COOLDOWN_MS = 2800;
 export const SCRAP_TURTLE_UPPER_STAMINA = 12;
+export const SCRAP_TURTLE_UPPER_DAMAGE = 1.18;
 export const SCRAP_COUNTER_WINDOW_MS = 1250;
 export const SCRAP_FIGHT_EXPOSED_MS = 800;
 export const SCRAP_DODGE_MS = 520;
@@ -978,7 +979,7 @@ function resolveTurtleUpper(
       events.push({ kind: "upper_avoided", reason: "guard_dropped" });
       return settled;
     }
-    const damage = timing.crossDamage * scrapMove("uppercut").damageMultiplier;
+    const damage = timing.crossDamage * SCRAP_TURTLE_UPPER_DAMAGE;
     const yourHp = Math.max(0, settled.yourHp - damage);
     const hit: ScrapFightState = {
       ...settled,

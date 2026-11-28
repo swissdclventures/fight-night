@@ -2,6 +2,7 @@ import {
   AudioSource,
   ColliderLayer,
   engine,
+  type Entity,
   EnvironmentFog,
   GltfContainer,
   LightSource,
@@ -14,7 +15,7 @@ import {
   Sun,
   Transform
 } from '@dcl/sdk/ecs'
-import { Color3, Color4, Vector3 } from '@dcl/sdk/math'
+import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { CENTRE_X, CENTRE_Z, DECK_RADIUS_M, DECK_Y, FIGHT_FLOOR_Y } from './layout'
 import { nightDriveView } from './night-drive'
 
@@ -53,7 +54,7 @@ function deck(): void {
   })
 }
 
-function arenaModel(src: string, y: number): void {
+function arenaModel(src: string, y: number): Entity {
   const entity = engine.addEntity()
   Transform.create(entity, { position: centre(y) })
   GltfContainer.create(entity, {
@@ -61,35 +62,70 @@ function arenaModel(src: string, y: number): void {
     visibleMeshesCollisionMask: ColliderLayer.CL_NONE,
     invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
   })
+  return entity
 }
 
-function nightAir(): void {
-  const insects = engine.addEntity()
-  Transform.create(insects)
-  const clips = [
-    { url: 'sounds/pit/night-insects-1.wav', seconds: 3.7 },
-    { url: 'sounds/pit/night-insects-2.wav', seconds: 4.3 },
-    { url: 'sounds/pit/night-insects-3.wav', seconds: 3.8 }
-  ] as const
-  AudioSource.create(insects, {
-    audioClipUrl: clips[0].url, playing: false, loop: false, volume: .16, global: true
+let ground: Entity | null = null
+let quakeCue: Entity | null = null
+let quakeAt = 0
+let quakeMs = 0
+let quakeForce = 0
+
+export function quakeIsland(force = 1): void {
+  if (nightDriveView()) return
+  const now = Date.now()
+  const left = quakeAt ? quakeForce * Math.max(0, 1 - (now - quakeAt) / quakeMs) : 0
+  quakeForce = Math.min(1.3, Math.max(left, force))
+  quakeAt = now
+  quakeMs = 420 + 300 * quakeForce
+  flareAt = now
+  if (quakeCue === null) {
+    quakeCue = engine.addEntity()
+    Transform.create(quakeCue)
+  }
+  AudioSource.createOrReplace(quakeCue, {
+    audioClipUrl: 'sounds/pit/island-thud.mp3', playing: true, loop: false, global: true, currentTime: 0,
+    volume: Math.min(1, .5 + .5 * force), pitch: 1.06 - .12 * Math.min(1, force)
   })
-  let clipIndex = Math.floor(Math.random() * clips.length)
-  let time = 0
-  let next = 4
-  engine.addSystem(dt => {
-    if (nightDriveView()) {
-      if (time > 0) AudioSource.stopSound(insects, true)
-      time = 0
-      next = 4
-      return
-    }
-    time += dt
-    if (time < next) return
-    const clip = clips[clipIndex]!
-    AudioSource.playSound(insects, clip.url, true)
-    next = time + clip.seconds + 4 + Math.random() * 6
-    clipIndex = (clipIndex + 1) % clips.length
+}
+
+function tickQuake(): void {
+  if (!quakeAt || ground === null) return
+  const t = (Date.now() - quakeAt) / quakeMs
+  const tf = Transform.getMutable(ground)
+  if (t >= 1) {
+    quakeAt = 0
+    tf.position = centre(FIGHT_FLOOR_Y)
+    tf.rotation = Quaternion.Identity()
+    return
+  }
+  const power = quakeForce * (1 - t) * (1 - t)
+  tf.position = centre(FIGHT_FLOOR_Y + Math.abs(Math.sin(t * Math.PI * 7)) * .04 * power)
+  tf.rotation = Quaternion.fromEulerDegrees(Math.sin(t * 43) * .13 * power, 0, Math.cos(t * 37) * .13 * power)
+}
+
+const NIGHT_NEAR = .07
+const NIGHT_FAR = .26
+
+function nightAir(): void {
+  const cricket = engine.addEntity()
+  Transform.create(cricket)
+  AudioSource.create(cricket, {
+    audioClipUrl: 'sounds/pit/night-cricket.mp3', playing: true, loop: true, volume: NIGHT_NEAR, global: true
+  })
+  let playing = true
+  let level = NIGHT_NEAR
+  engine.addSystem(() => {
+    const here = Transform.getOrNull(engine.PlayerEntity)?.position
+    const away = here ? Math.hypot(here.x - CENTRE_X, here.z - CENTRE_Z) : 0
+    const wanted = !nightDriveView()
+    const next = Math.round((NIGHT_NEAR + (NIGHT_FAR - NIGHT_NEAR) * Math.max(0, Math.min(1, (away - 7) / 9))) * 100) / 100
+    if (wanted === playing && next === level) return
+    playing = wanted
+    level = next
+    const source = AudioSource.getMutable(cricket)
+    source.playing = wanted
+    source.volume = next
   })
 }
 
@@ -157,7 +193,15 @@ function islandMist(): void {
   for (const wisp of wisps) addMist(wisp, false)
 }
 
+let barrels = 0
+
 function barrel(dx: number, dz: number): void {
+  const crackle = engine.addEntity()
+  Transform.create(crackle, { position: at(dx, DECK_Y + 1, dz) })
+  AudioSource.create(crackle, {
+    audioClipUrl: 'sounds/pit/barrel-fire.mp3', playing: true, loop: true, global: false, volume: 1,
+    currentTime: barrels++ * 2.1
+  })
   const drum = engine.addEntity()
   Transform.create(drum, { position: at(dx, DECK_Y + 0.45, dz), scale: Vector3.create(0.62, 0.9, 0.62) })
   MeshRenderer.setCylinder(drum, 0.5, 0.5)
@@ -267,7 +311,8 @@ function setOpenNight(): void {
 export function buildArena(): void {
   setOpenNight()
   deck()
-  arenaModel('models/arena/asphalt.glb', FIGHT_FLOOR_Y)
+  ground = arenaModel('models/arena/asphalt.glb', FIGHT_FLOOR_Y)
+  engine.addSystem(tickQuake)
   nightAir()
   islandMist()
   firelight()

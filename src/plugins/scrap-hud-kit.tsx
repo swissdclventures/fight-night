@@ -1,7 +1,7 @@
 import ReactEcs, { UiEntity } from '@dcl/sdk/react-ecs'
 import { FightLabel as Label } from '../fight-label'
 import { Color4 } from '@dcl/sdk/math'
-import { UI, panelBg } from '../ui-kit'
+import { UI, solidBg as panelBg } from '../ui-kit'
 import {
   SCRAP_BAR,
   SCRAP_BAR_FAMILY,
@@ -14,7 +14,7 @@ import {
 } from '@shared/scrap-bar'
 import { SCRAP_ARROW_CLUSTER, SCRAP_BREAKAWAY_HINT, SCRAP_CONTROL_HINTS } from '@shared/scrap-controls'
 
-const FRAME_COLOR = Color4.create(0.03, 0.035, 0.06, 0.96)
+const FRAME_COLOR = Color4.create(0.06, 0.01, 0.01, 0.92)
 const TRACK_COLOR = Color4.create(1, 1, 1, 0.08)
 const CHIP_COLOR = Color4.create(1, 0.97, 0.9, 0.72)
 const GLOSS_COLOR = Color4.create(1, 1, 1, 0.16)
@@ -32,7 +32,7 @@ const KEYCAP_H = 30
 const KEYCAP_W = 32
 const KEYCAP_WIDE_W = 70
 const KEYCAP_OUTLINE = Color4.create(1, 1, 1, 0.28)
-const KEYCAP_FACE = Color4.create(0.02, 0.025, 0.045, 0.72)
+const KEYCAP_FACE = Color4.create(0.3, 0.03, 0.03, 1)
 
 function rgba(tint: { r: number; g: number; b: number }, alpha: number): Color4 {
   return Color4.create(tint.r, tint.g, tint.b, alpha)
@@ -277,7 +277,7 @@ export function arrowCluster(alpha = 1) {
 
 export function controlLegend(alpha: number, boss = false) {
   if (alpha <= 0.02) return null
-  const textColor = Color4.create(0.86, 0.9, 0.96, alpha)
+  const textColor = Color4.create(0.96, 0.93, 0.86, alpha)
   const hints = boss ? [...SCRAP_CONTROL_HINTS, SCRAP_BREAKAWAY_HINT] : SCRAP_CONTROL_HINTS
   return (
     <UiEntity
@@ -289,7 +289,6 @@ export function controlLegend(alpha: number, boss = false) {
         padding: { top: 8, bottom: 8, left: 16, right: 16 },
         pointerFilter: 'none',
       }}
-      uiBackground={panelBg(Color4.create(0.02, 0.02, 0.045, 0.5 * alpha))}
     >
       {hints.map((hint, i) => (
         <UiEntity

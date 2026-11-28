@@ -3,6 +3,7 @@ import { Vector3 } from '@dcl/sdk/math'
 import { showCall, showCallWins, type ShowCall, type ShowEvent } from '@shared/pit-show'
 import { bossActor } from './boss'
 import { fighterMove } from './fighter-proxy'
+import { startDefeatShow } from './defeat-fx'
 import { soundEnabled } from './fight-night-sound'
 import { playFloorImpact } from './floor-dust'
 import { BOSS_CHEST_HEIGHT, CENTRE_X, CENTRE_Z, DECK_Y } from './layout'
@@ -54,13 +55,16 @@ export function applyShowEvent(event: ShowEvent, fighter: { id: string; name: st
   else if (event.k === 'hurt') fighterMove(event.heavy ? 'hurt_heavy' : 'hurt', now)
   else if (event.k === 'finish') fighterMove('finisher', now)
   else if (event.k === 'kick') fighterMove('front_kick', now)
-  else if (event.k === 'lost') fighterMove('collapse', now)
+  else if (event.k === 'lost') {
+    fighterMove('collapse', now)
+    startDefeatShow()
+  }
   else if (event.k === 'ko') later.push({ at: now + 3100, run: () => fighterMove('victory', Date.now()) })
   if (event.k === 'down' || event.k === 'ko') {
     cheerUntil = now + (event.k === 'ko' ? 6000 : 3500)
     cheerKind = event.k === 'ko' ? 'celebrate' : 'cheer'
   }
-  if (event.k === 'bell') playCue('sounds/pit/bell-start.mp3', .6)
+  if (event.k === 'bell') playCue('sounds/pit/crowd-roar-2.mp3', .7)
   else if (event.k === 'block') playThump(`sounds/pit/block-${blockTake++ % 3}.wav`, event.perfect ? 1 : .8)
   else if (event.k === 'hit' && event.clean && boss) {
     playSweat({ x: boss.x, y: boss.y + BOSS_CHEST_HEIGHT, z: boss.z }, boss.x, boss.z)

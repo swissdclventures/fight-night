@@ -14,25 +14,47 @@ import { BOSS_INDEX, BOSS_MARK, BOSS_SCALE, CENTRE_X, CENTRE_Z, DECK_RADIUS_M } 
 import { fallFrame, fallMotion, type FallMotion } from './fall-motion'
 import { LAST_RESORT_RETURN_RUSH_MS, LAST_RESORT_RUSH_MS } from '@shared/pit-last-resort'
 import { LANDLORD_ARRIVAL_GAP_M, LANDLORD_BODY_RADIUS_M } from '@shared/pit-close-range'
+import { landlordHitReaction } from '@shared/pit-boss'
 import { stirCrowd } from './crowd'
-import { attachLandlordVoice, tickLandlordVoice } from './landlord-voice'
+import { quakeIsland } from './arena'
+import { attachLandlordVoice, landlordKicked, tickLandlordVoice } from './landlord-voice'
 
 const BODY = 'models/boss/landlord.glb'
 const RISE_MS = SCRAP_KNOCKDOWN_RISE_MS
 const RELAXED = 'lobby_relaxed'
 type LobbyGesture = { clip: string; ms: number; yaw: number; rallyAfter?: number; landsAfter?: number }
 const LOBBY_GESTURES: readonly LobbyGesture[] = [
-  { clip: 'lobby_sway', ms: 2650, yaw: 180 },
   { clip: 'lobby_clap', ms: 1100, yaw: 169, rallyAfter: 470 },
-  { clip: 'lobby_scan', ms: 3300, yaw: 193 },
   { clip: 'lobby_rally', ms: 3400, yaw: 208, rallyAfter: 1540 },
   { clip: 'lobby_side_step', ms: 2100, yaw: 175 },
   { clip: 'lobby_flip', ms: 2420, yaw: 153, landsAfter: 1300, rallyAfter: 1450 },
-  { clip: 'lobby_chest', ms: 2100, yaw: 180, rallyAfter: 1080 },
   { clip: 'fight_taunt_chest_pound', ms: 1900, yaw: 180, rallyAfter: 480 },
-  { clip: 'fight_taunt_neck_crack', ms: 1400, yaw: 180 },
-  { clip: 'fight_taunt_shake_out', ms: 1600, yaw: 180 }
+  { clip: 'victory', ms: 1630, yaw: 180, rallyAfter: 620, landsAfter: 1150 },
+  { clip: 'victory_fist_pump', ms: 2200, yaw: 172, rallyAfter: 900 },
+  { clip: 'roll', ms: 1830, yaw: 196, landsAfter: 900 },
+  { clip: 'state_footwork_bounce', ms: 2930, yaw: 180 },
+  { clip: 'punch_jab', ms: 1060, yaw: 186 },
+  { clip: 'punch_cross', ms: 1230, yaw: 174 },
+  { clip: 'scrap_uppercut', ms: 560, yaw: 180 },
+  { clip: 'scrap_front_kick', ms: 680, yaw: 180 },
+  { clip: 'angry', ms: 800, yaw: 180, rallyAfter: 300 }
 ]
+const QUIET_GESTURES = ['lobby_sway', 'lobby_scan', 'lobby_chest', 'fight_taunt_neck_crack', 'fight_taunt_shake_out']
+const LOBBY_REST_MS = 450
+const GLOATS: readonly { clip: string; ms: number; landsAfter?: number }[] = [
+  { clip: 'angry', ms: 1100 },
+  { clip: 'fight_taunt_chest_pound', ms: 1900 },
+  { clip: 'victory', ms: 1630, landsAfter: 1150 },
+  { clip: 'fight_taunt_chest_pound', ms: 1900 },
+  { clip: 'victory_fist_pump', ms: 2200 },
+  { clip: 'lobby_flip', ms: 2420, landsAfter: 1300 }
+]
+const MOVE_SOUNDS: Readonly<Record<string, string>> = {
+  fight_taunt_chest_pound: 'sounds/pit/gorilla-chest.mp3',
+  angry: 'sounds/pit/landlord-beast-roar.mp3',
+  victory_fist_pump: 'sounds/pit/landlord-beast-roar.mp3'
+}
+const LANDING_FORCE = .6
 const GUARD_GESTURES = [
   { clip: 'guard_slip_left', ms: 640 },
   { clip: 'guard_slip_right', ms: 640 },
@@ -54,6 +76,7 @@ const HEAVY_WINDUP = 'fight_heavy_windup'
 const CLIPS = [
   RELAXED,
   ...LOBBY_GESTURES.map(({ clip }) => clip),
+  ...QUIET_GESTURES,
   ...GUARD_GESTURES.map(({ clip }) => clip),
   ...TAUNTS.map(({ clip }) => clip),
   HEAVY_WINDUP,
@@ -179,6 +202,42 @@ let tauntUntil = 0
 let tauntNextAt = 0
 let tauntRallyAt = 0
 let enragePhase = 0
+let gloatNextAt = 0
+let gloatStep = 0
+let gloatLandAt = 0
+let moveSound: Entity | null = null
+let slipLeft = false
+const JOLT_MS = 300
+let joltAt = 0
+let joltCount = 0
+let joltFrom: Vector3 | null = null
+let joltDir = { x: 0, z: 1 }
+
+function jolt(nowMs: number): void {
+  if (boss === null) return
+  if (joltFrom === null) joltFrom = Vector3.clone(Transform.get(boss).position)
+  const me = Transform.getOrNull(engine.PlayerEntity)?.position
+  const dx = me ? joltFrom.x - me.x : 0
+  const dz = me ? joltFrom.z - me.z : 1
+  const gap = Math.hypot(dx, dz) || 1
+  joltDir = { x: dx / gap, z: dz / gap }
+  joltCount += 1
+  joltAt = nowMs
+  landlordKicked(nowMs, joltCount)
+}
+
+function tickJolt(nowMs: number): void {
+  if (!joltAt || boss === null || joltFrom === null) return
+  const t = (nowMs - joltAt) / JOLT_MS
+  const push = t >= 1 ? 0 : Math.sin(Math.PI * t) * (.07 + .05 * Math.min(3, joltCount))
+  Transform.getMutable(boss).position = Vector3.create(
+    joltFrom.x + joltDir.x * push, joltFrom.y + push * .45, joltFrom.z + joltDir.z * push
+  )
+  if (t >= 1) {
+    joltAt = 0
+    joltFrom = null
+  }
+}
 let enrageRoar = false
 
 export interface BossFrame {
@@ -210,6 +269,14 @@ function playClip(clip: string, loop: boolean): void {
   if (!animator) return
   playTick += 1
   show.guardUntil = 0
+  const sound = MOVE_SOUNDS[clip]
+  if (sound) {
+    if (moveSound === null) {
+      moveSound = engine.addEntity()
+      Transform.create(moveSound, { parent: boss, position: Vector3.create(0, 1.4 / BOSS_SCALE, 0) })
+    }
+    AudioSource.createOrReplace(moveSound, { audioClipUrl: sound, playing: true, loop: false, global: false, volume: 1, currentTime: 0 })
+  }
   if (!clip.startsWith('fight_taunt_')) tauntUntil = 0
   clipNow = clip
   loopNow = loop
@@ -241,7 +308,7 @@ export function createBoss(): Entity {
     scale: Vector3.create(2 * LANDLORD_BODY_RADIUS_M / BOSS_SCALE, 1.88 / BOSS_SCALE, 2 * LANDLORD_BODY_RADIUS_M / BOSS_SCALE)
   })
   Animator.create(boss, {
-    states: CLIPS.map((clip) => ({
+    states: [...new Set(CLIPS)].map((clip) => ({
       clip,
       playing: clip === RELAXED,
       loop: clip === RELAXED,
@@ -286,6 +353,7 @@ export function presentBoss(frame: BossFrame, dt: number): void {
   tf.rotation = Quaternion.slerp(tf.rotation, Quaternion.create(frame.qx, frame.qy, frame.qz, frame.qw), blend)
   if (picturedSequence !== frame.sequence && CLIPS.includes(frame.clip)) {
     picturedSequence = frame.sequence
+    if (/^settled_|^kneeling_tired$/.test(frame.clip) && !/^settled_|^kneeling_tired$/.test(clipNow)) quakeIsland(1)
     playClip(frame.clip, frame.loop)
     show.fallAt = /^(pit_fall_|settled_|kneel_drop|kneeling_tired)/.test(frame.clip) ? Date.now() : 0
   }
@@ -337,6 +405,7 @@ function tickFall(nowMs: number): void {
       show.onFloor = true
       playClip(`settled_${fallPosture(show.fallStyle)}`, false)
       slamFloor(frame, nowMs)
+      quakeIsland(1)
     }
   }
   if (show.getUpAt && nowMs >= show.getUpAt) {
@@ -356,6 +425,7 @@ function tickFall(nowMs: number): void {
       playClip('kneeling_tired', true)
       const landedAt = bossActor()
       if (landedAt) slamFloor(landedAt, nowMs)
+      quakeIsland(.85)
     }
     return
   }
@@ -562,6 +632,10 @@ export function applyBossFx(fxs: readonly ScrapFightFx[], nowMs: number): void {
       startBreather(nowMs, fx.ms)
       continue
     }
+    if (fx.kind === 'ground_kick') {
+      jolt(nowMs)
+      continue
+    }
     if (fx.kind === 'ko') {
       startFall(fx.style, nowMs, 0)
       continue
@@ -592,7 +666,8 @@ export function applyBossFx(fxs: readonly ScrapFightFx[], nowMs: number): void {
     if (fx.kind === 'lost') {
       endBreather()
       show.rushAt = 0
-      play('victory')
+      gloatStep = 0
+      gloatNextAt = nowMs
       show.stanceAt = 0
       continue
     }
@@ -603,8 +678,22 @@ export function applyBossFx(fxs: readonly ScrapFightFx[], nowMs: number): void {
         show.stanceAt = 0
         show.guardUntil = nowMs + 620
       } else {
-        play('hurt')
-        show.stanceAt = nowMs + 620
+        const hit = landlordHitReaction(fx.damage)
+        if (hit === 'light') {
+          slipLeft = !slipLeft
+          playClip(slipLeft ? 'guard_slip_left' : 'guard_slip_right', false)
+          show.stanceAt = 0
+          show.guardUntil = nowMs + 520
+        } else if (hit === 'medium') {
+          playClip('idle_hurt', false)
+          show.stanceAt = nowMs + 560
+        } else if (hit === 'heavy') {
+          playClip('dizzy', false)
+          show.stanceAt = nowMs + 820
+        } else {
+          play('hurt')
+          show.stanceAt = nowMs + 830
+        }
       }
       continue
     }
@@ -654,6 +743,7 @@ function tickLobby(nowMs: number, dt: number): void {
       AudioSource.createOrReplace(landingSound, {
         audioClipUrl: 'sounds/pit/landlord-landing.wav', playing: true, loop: false, volume: .77
       })
+      quakeIsland(LANDING_FORCE)
     }
     idleLandingAt = 0
   }
@@ -664,7 +754,7 @@ function tickLobby(nowMs: number, dt: number): void {
   if (nowMs < idleUntil) return
   if (clipNow !== RELAXED || !idleUntil) {
     if (clipNow !== RELAXED) playClip(RELAXED, true)
-    idleUntil = nowMs + 1150 + Math.random() * 950
+    idleUntil = nowMs + LOBBY_REST_MS + Math.random() * 500
     return
   }
   const gesture = nextGesture(idleBag, LOBBY_GESTURES, lastIdle)
@@ -680,6 +770,7 @@ export function tickBoss(nowMs: number, dt: number, fighting = false, advanceSpe
   if (boss === null) return
   tickBreather(nowMs)
   tickFall(nowMs)
+  tickJolt(nowMs)
   tickLandlordVoice(nowMs, boss, fighting, playTick, clipNow)
   if (show.risingUntil && nowMs >= show.risingUntil) {
     show.risingUntil = 0
@@ -696,6 +787,21 @@ export function tickBoss(nowMs: number, dt: number, fighting = false, advanceSpe
   }
   if (!fighting) {
     tickLobby(nowMs, dt)
+    return
+  }
+  if (gloatNextAt) {
+    if (gloatLandAt && nowMs >= gloatLandAt) {
+      gloatLandAt = 0
+      quakeIsland(LANDING_FORCE)
+    }
+    if (nowMs >= gloatNextAt) {
+      const gloat = GLOATS[gloatStep % GLOATS.length]!
+      gloatStep += 1
+      playClip(gloat.clip, false)
+      gloatNextAt = nowMs + gloat.ms
+      gloatLandAt = gloat.landsAfter === undefined ? 0 : nowMs + gloat.landsAfter
+      stirCrowd('rally')
+    }
     return
   }
   facePlayer(dt)
@@ -721,6 +827,9 @@ export function tickBoss(nowMs: number, dt: number, fighting = false, advanceSpe
 }
 
 export function beginBossBout(): void {
+  gloatNextAt = gloatStep = gloatLandAt = 0
+  joltAt = joltCount = 0
+  joltFrom = null
   const wasDown = show.fallAt > 0
   show = emptyShow()
   idleUntil = 0
@@ -737,6 +846,7 @@ export function beginBossBout(): void {
 }
 
 export function endBossBout(): void {
+  gloatNextAt = gloatStep = gloatLandAt = 0
   if (boss !== null) tickLandlordVoice(Date.now(), boss, false, playTick, clipNow)
   setBossBody(false)
   const wasDown = show.fallAt > 0

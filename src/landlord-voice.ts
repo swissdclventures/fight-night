@@ -41,7 +41,8 @@ function perform(voicing: Voice, now: number): void {
 }
 
 function motionVoice(clip: string): Voice | null {
-  if (clip === 'hit_knockback' || clip === 'kneel_drop' || clip.startsWith('pit_fall_')) return 'pain'
+  if (clip === 'hit_knockback' || clip === 'dizzy' || clip === 'kneel_drop' || clip.startsWith('pit_fall_')) return 'pain'
+  if (clip === 'idle_hurt') return 'effort'
   if (clip === 'chest_open' || clip === 'last_resort_rush' || clip === 'scrap_uppercut' ||
       clip === 'fight_heavy_windup') return 'anger'
   if (clip.startsWith('fight_taunt_')) return 'taunt'
@@ -50,6 +51,17 @@ function motionVoice(clip: string): Voice | null {
     return 'effort'
   }
   return null
+}
+
+export function landlordKicked(now: number, count: number): void {
+  if (emitter === undefined) return
+  const clip = count >= 3 ? 'landlord-winded.wav' : count === 2 ? 'landlord-hurt-2.wav' : 'landlord-hurt-1.wav'
+  Transform.getMutable(emitter).position.y = .42 / BOSS_SCALE
+  AudioSource.createOrReplace(emitter, {
+    audioClipUrl: `sounds/pit/${clip}`, playing: true, global: false, loop: false, currentTime: 0,
+    volume: count >= 3 ? 1 : .9, pitch: count >= 3 ? .86 : 1.04 - .06 * count
+  })
+  playingUntil = now + 700
 }
 
 export function tickLandlordVoice(now: number, boss: Entity, fighting: boolean, sequence: number, clip: string): void {

@@ -34,24 +34,24 @@ export interface ScrapBarGradient {
 
 export const SCRAP_BAR_FAMILY: Readonly<Record<ScrapBarFamily, ScrapBarGradient>> = {
   you: {
-    from: { r: 0.05, g: 0.3, b: 0.13 },
-    to: { r: 0.36, g: 1, b: 0.46 },
-    text: { r: 0.6, g: 1, b: 0.68 },
+    from: { r: 0.46, g: 0.44, b: 0.4 },
+    to: { r: 0.96, g: 0.93, b: 0.86 },
+    text: { r: 0.96, g: 0.93, b: 0.86 },
   },
   them: {
-    from: { r: 0.32, g: 0.04, b: 0.04 },
-    to: { r: 1, g: 0.24, b: 0.16 },
-    text: { r: 1, g: 0.6, b: 0.52 },
+    from: { r: 0.3, g: 0.03, b: 0.03 },
+    to: { r: 0.86, g: 0.08, b: 0.05 },
+    text: { r: 0.96, g: 0.93, b: 0.86 },
   },
   stamina: {
-    from: { r: 0.03, g: 0.22, b: 0.33 },
-    to: { r: 0.3, g: 0.92, b: 1 },
-    text: { r: 0.6, g: 0.92, b: 1 },
+    from: { r: 0.2, g: 0.19, b: 0.17 },
+    to: { r: 0.6, g: 0.58, b: 0.53 },
+    text: { r: 0.74, g: 0.71, b: 0.65 },
   },
   hype: {
-    from: { r: 0.24, g: 0.07, b: 0.42 },
-    to: { r: 1, g: 0.72, b: 0.18 },
-    text: { r: 1, g: 0.82, b: 0.45 },
+    from: { r: 0.3, g: 0.03, b: 0.03 },
+    to: { r: 0.96, g: 0.93, b: 0.86 },
+    text: { r: 0.96, g: 0.93, b: 0.86 },
   },
 };
 

@@ -45,10 +45,9 @@ export function ringGuarded(): boolean {
 export function startRingGuard(): void {
   engine.addSystem(() => {
     const guard = ringGuarded()
-    if (guard !== raised) {
-      raised = guard
-      if (guard) raise()
-      else lower()
+    if (raised) {
+      raised = false
+      lower()
     }
     if (!guard) return
     const player = Transform.getOrNull(engine.PlayerEntity)?.position

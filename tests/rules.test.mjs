@@ -994,7 +994,7 @@ test('one hide box for the whole scene, written every second; watchers never see
 test('spectators stay out of the circle while someone fights, and runners leave the shot', () => {
   const guard = readFileSync(join(root, 'src/ring-guard.ts'), 'utf8')
   assert.ok(guard.includes('return !!turn?.fighting && !!me && turn.id !== me && !nightDriveView()'))
-  assert.ok(guard.includes('MeshCollider.setBox(wall, ColliderLayer.CL_PHYSICS)'))
+  assert.ok(!/if \(guard\) raise\(\)/.test(guard), 'no invisible wall: walking in only moves you out')
   assert.ok(readFileSync(join(root, 'src/index.ts'), 'utf8').includes('startRingGuard()'))
   const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
   for (const key of ['arena-hero', 'arena-mate', 'lift-hero', 'lift-mate']) {
@@ -1052,4 +1052,15 @@ test('watchers replay the fight on one timeline, a fixed half second behind, spa
   assert.equal(read[1].a, undefined)
   const spectate = readFileSync(join(root, 'src/spectate.ts'), 'utf8')
   assert.ok(spectate.includes('engine.addSystem(tickPlayback)') && spectate.includes("a: Math.max(0, now - at)"))
+})
+
+test('watchers see the fighter where the fighter is, in a fighting stance between moves', () => {
+  assert.ok(show.FIGHTER_MOVES.stance.path.includes('fighting_idle'))
+  assert.ok(show.SHOW_PLAYBACK_DELAY_MS >= 600)
+  const proxy = readFileSync(join(root, 'src/fighter-proxy.ts'), 'utf8')
+  assert.ok(proxy.includes("if (!proxy.fallen && now >= proxy.holdUntil) fighterMove('stance', now)"))
+  assert.ok(proxy.includes('spot ? Vector3.create(spot.x, spot.y, spot.z)'), 'the stand-in follows the position the fighter sent')
+  const spectate = readFileSync(join(root, 'src/spectate.ts'), 'utf8')
+  assert.ok(spectate.includes('const payload = { key, frame, me,'))
+  assert.ok(readFileSync(join(root, 'src/bout.ts'), 'utf8').includes('watchedFighterSpot(turn)'))
 })

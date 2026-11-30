@@ -67,31 +67,36 @@ function retire(): void {
   hideAvatarOf(null)
 }
 
-export function watchFighter(turn: { id: string; name: string } | null, now: number, guarding = false, health: number | null = null): void {
+export function watchFighter(turn: { id: string; name: string } | null, now: number, guarding = false, health: number | null = null,
+  spot: { x: number; y: number; z: number } | null = null): void {
   if (!turn || (proxy && proxy.id !== turn.id)) {
     if (proxy) retire()
     if (!turn) return
   }
   const source = fighterEntity(turn.id)
-  const from = source === null ? null : Transform.getOrNull(source)
-  if (source === null || !from) {
+  const seen = source === null ? null : Transform.getOrNull(source)
+  if (source === null || !seen) {
     if (!proxy) return
-    if (!proxy.lostAt) proxy.lostAt = now
-    if (standInGone(proxy.lostAt, now)) retire()
-    return
+    if (!spot) {
+      if (!proxy.lostAt) proxy.lostAt = now
+      if (standInGone(proxy.lostAt, now)) retire()
+      return
+    }
   }
-  const look = lookOf(source)
-  const key = `${standInKey(look)}|${urns.length}`
-  if (!proxy) {
+  const from = { position: spot ? Vector3.create(spot.x, spot.y, spot.z) : seen!.position, rotation: seen?.rotation ?? Quaternion.Identity() }
+  const look = source !== null ? lookOf(source) : null
+  const key = look ? `${standInKey(look)}|${urns.length}` : proxy!.key
+  if (!proxy && look) {
     const entity = engine.addEntity()
     Transform.create(entity, { position: Vector3.clone(from.position) })
     dress(entity, look)
     proxy = { entity, id: turn.id, key, dressedAt: now, lostAt: 0, holdUntil: 0, guardAt: 0, fallen: false, lungeAt: 0, lungeMs: 0 }
-  } else if (standInNeedsDress(proxy.key, proxy.dressedAt, key, now)) {
+  } else if (proxy && look && standInNeedsDress(proxy.key, proxy.dressedAt, key, now)) {
     dress(proxy.entity, look)
     proxy.key = key
     proxy.dressedAt = now
   }
+  if (!proxy) return
   proxy.lostAt = 0
   hideAvatarOf(standInCoversFighter(proxy.dressedAt, now) ? turn.id : null)
   if (health !== null && health <= 0 && !proxy.fallen) fighterMove('collapse', now)
@@ -100,6 +105,7 @@ export function watchFighter(turn: { id: string; name: string } | null, now: num
     proxy.guardAt = now
     fighterMove('block', now)
   }
+  if (!proxy.fallen && now >= proxy.holdUntil) fighterMove('stance', now)
   const to = Transform.getMutable(proxy.entity)
   const boss = bossActor()
   if (!proxy.fallen) {

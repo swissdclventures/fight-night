@@ -12,7 +12,8 @@ export const FIGHTER_MOVES = {
   hurt: { path: 'emotes/fn_hit_light_emote.glb', holdMs: 430 },
   hurt_heavy: { path: 'emotes/fn_hit_heavy_emote.glb', holdMs: 570 },
   collapse: { path: 'emotes/pit_floor_collapse_emote.glb', holdMs: 4000 },
-  victory: { path: 'emotes/pit_victory_call_emote.glb', holdMs: 5400 }
+  victory: { path: 'emotes/pit_victory_call_emote.glb', holdMs: 5400 },
+  stance: { path: 'emotes/fighting_idle_emote.glb', holdMs: 1650 }
 } as const
 export const FIGHTER_GUARD_REFRESH_MS = 2400
 export type FighterMove = keyof typeof FIGHTER_MOVES
@@ -31,7 +32,7 @@ export type ShowEvent =
   | { k: 'phase'; phase: 1 | 2 }
 
 export interface StampedShowEvent { n: number; e: ShowEvent; a?: number }
-export const SHOW_PLAYBACK_DELAY_MS = 450
+export const SHOW_PLAYBACK_DELAY_MS = 700
 export const SHOW_MAX_AGE_MS = 5000
 export interface ShowCall { text: string; size: 'big' | 'small'; tone: 'good' | 'bad' | 'plain'; holdMs: number }
 export interface ShowSource {

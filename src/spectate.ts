@@ -31,7 +31,7 @@ let seenEvent = 0
 let heardAt = 0
 let clockOffset = Number.POSITIVE_INFINITY
 let playback: { at: number; event: ShowEvent; fighter: { id: string; name: string } }[] = []
-let frames: { at: number; key: string; frame: BossFrame }[] = []
+let frames: { at: number; key: string; frame: BossFrame; me: { x: number; y: number; z: number } | null }[] = []
 const FRAME_KEEP = 24
 export interface FightStats {
   you: number; youMax: number; him: number; himMax: number; downs: number; leftMs: number; landed: number; hurt: number; phase: number; guard: number; level: number
@@ -106,7 +106,10 @@ function hearFight(message: any, sender: string | undefined): void {
       playback.push({ at: showPlaybackAt(received, sentAt, event.a ?? 0, clockOffset), event: event.e, fighter: turn })
     }
     playback.sort((a, b) => a.at - b.at)
-    frames.push({ at: showPlaybackAt(received, sentAt, 0, clockOffset), key: message.key, frame })
+    const me = message.me
+    const spot = me && [me.x, me.y, me.z].every(Number.isFinite) && me.x >= 0 && me.x <= PLOT_M && me.z >= 0 && me.z <= PLOT_M &&
+      Math.abs(me.y - DECK_Y) <= 5 ? { x: me.x, y: me.y, z: me.z } : null
+    frames.push({ at: showPlaybackAt(received, sentAt, 0, clockOffset), key: message.key, frame, me: spot })
     frames.sort((a, b) => a.at - b.at)
     if (frames.length > FRAME_KEEP) frames = frames.slice(-FRAME_KEEP)
     const next = readStats(message.stats)
@@ -169,7 +172,9 @@ export function broadcastFight(
   const cue = outgoingCue?.key === key && now - outgoingCue.at < 600 ? outgoingCue : undefined
   const events = outgoingEvents.map(({ n, e, at }) => ({ n, e, a: Math.max(0, now - at) }))
   if (!frame) return
-  const payload = { key, frame, drink, resort, victory, cue, stats: fightStats, hook, events, sentAt: now }
+  const here = Transform.getOrNull(engine.PlayerEntity)?.position
+  const me = here ? { x: here.x, y: here.y, z: here.z } : undefined
+  const payload = { key, frame, me, drink, resort, victory, cue, stats: fightStats, hook, events, sentAt: now }
   bus.emit(CHANNEL, payload)
   relayEmit(CHANNEL, payload as unknown as Record<string, unknown>, RELAY_SEND_GAP_MS)
 }
@@ -185,6 +190,19 @@ export function watchedPhase(turn: PitTurn, now: number): 0 | 1 | 2 {
 
 export function watchedGuard(turn: PitTurn, now: number): boolean {
   return watchedStats(turn, now)?.guard === 1
+}
+
+export function watchedFighterSpot(turn: PitTurn): { x: number; y: number; z: number } | null {
+  const key = attemptKey(turn)
+  if (incoming?.key !== key || Date.now() - incoming.heardAt > 3000) return null
+  const now = Date.now()
+  let shown: { x: number; y: number; z: number } | null = null
+  for (const item of frames) {
+    if (item.key !== key || !item.me) continue
+    if (item.at <= now || shown === null) shown = item.me
+    if (item.at > now) break
+  }
+  return shown
 }
 
 export function watchedFrame(turn: PitTurn): BossFrame | null {

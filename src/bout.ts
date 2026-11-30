@@ -29,7 +29,7 @@ import { applyBossFx, beginBossBout, bossActor, endBossBout, presentBoss, tickBo
 import { floorPickupInput, presentFloorDrink, presentLastResortCrowd, setCrowdFightLive, stirCrowd, type CrowdMoment } from './crowd'
 import { lastResortFrame, requestLastResort } from './last-resort'
 import { isQueueReady, localQueueId, queueAction, queueView } from './queue'
-import { attemptKey, broadcastFight, watchedDrink, watchedFrame, watchedHook, watchedGuard, watchedLastResort, watchedPhase, watchedStats, watchedVictory, type FightStats } from './spectate'
+import { attemptKey, broadcastFight, watchedDrink, watchedFighterSpot, watchedFrame, watchedHook, watchedGuard, watchedLastResort, watchedPhase, watchedStats, watchedVictory, type FightStats } from './spectate'
 import { showEventsFrom } from '@shared/pit-show'
 import { tickRingsideShow } from './ringside-show'
 import { watchFighter } from './fighter-proxy'
@@ -301,7 +301,7 @@ function tick(dt: number): void {
   const watching = turn?.fighting === true && !mine
   const seen = turn && watching ? watchedStats(turn, nowMs) : null
   watchFighter(turn && watching && !session ? turn : null, nowMs, !!turn && watching && watchedGuard(turn, nowMs),
-    seen && seen.youMax > 0 ? seen.you : null)
+    seen && seen.youMax > 0 ? seen.you : null, turn && watching ? watchedFighterSpot(turn) : null)
   if (!session) {
     presentFloorDrink(watching ? watchedDrink(turn, nowMs) : null)
     presentLastResortCrowd(watching ? watchedLastResort(turn, nowMs) : null, false, watching ? turn.id : undefined)

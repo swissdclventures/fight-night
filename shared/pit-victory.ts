@@ -1,12 +1,12 @@
-export const VICTORY_DURATION_MS = 12_800
+export const VICTORY_DURATION_MS = 14_000
 export const VICTORY_KO_MS = 4_200
 export const VICTORY_POSE_MS = 5_000
 export const VICTORY_SECOND_POSE_MS = 9_400
 export const VICTORY_TITLE_MS = 4_400
 export const VICTORY_CARD_MS = 8_800
 export const VICTORY_FIRE_MS = 4_250
-export const VICTORY_FANFARE_MS = 3_900
-export const VICTORY_FANFARE_CLIP_MS = 7_400
+export const VICTORY_FANFARE_MS = 3_000
+export const VICTORY_FANFARE_CLIP_MS = 11_000
 export const VICTORY_CHANT_MS = 8_800
 export const VICTORY_CHANT_CLIP_MS = 3_600
 export const VICTORY_MUSIC_LEVEL = .6

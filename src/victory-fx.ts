@@ -175,7 +175,7 @@ export function presentVictory(frame: VictoryFrame | null): void {
   if (!chanted && age >= VICTORY_CHANT_MS) {
     chanted = true
     if (age - VICTORY_CHANT_MS < VICTORY_CHANT_CLIP_MS - 1_500) {
-      playCue('chant', 'sounds/pit/crowd-rent-paid-short.mp3', .85, age - VICTORY_CHANT_MS)
+      playCue('chant', 'sounds/pit/crowd-rent-paid-short.mp3', .55, age - VICTORY_CHANT_MS)
     }
   }
   partying = age >= VICTORY_KO_MS

@@ -61,7 +61,7 @@ const config: ScrapConfig = { ...defaultScrapConfig(), enabled: true }
 const RESCUE_DEPTH_M = 0.7
 const RESCUE_RETRY_MS = 850
 const RESULT_HOLD_MS = 9_000
-const WIN_HOLD_MS = 14_800
+const WIN_HOLD_MS = 16_000
 const WATCH_RADIUS = CIRCLE_RADIUS_M + 1
 const WATCH_HEADROOM_M = 4
 

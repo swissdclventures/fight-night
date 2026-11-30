@@ -2986,7 +2986,7 @@ function syncScrapFightUnsafe(input: {
         scheduleFollowupContact(punched.kind, npc, contactAt);
         const feel = scrapLandedHitFeel(turbo ? "turbo" : "close", swung.score);
         const power = Math.max(0.35, swung.charge);
-        const punchVol = (turbo ? 1 : 0.65) * (0.55 + 0.45 * power);
+        const punchVol = turbo ? 1 : .8 + .2 * power;
         const knockdown = swung.knockdown ?? null;
         onContact(contactAt, input.nowMs, () => {
           const t = Date.now();

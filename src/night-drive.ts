@@ -6,7 +6,7 @@ import {
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { getSceneInformation } from '~system/Runtime'
 import { npcAvatarId } from '@shared/stand-in'
-import { CENTRE_Z, CIRCLE_RADIUS_M, FIGHT_FLOOR_Y, SPAWN } from './layout'
+import { CENTRE_X, CENTRE_Z, CIRCLE_RADIUS_M, FIGHT_FLOOR_Y, SPAWN } from './layout'
 import { setNightDriveAudio } from './fight-night-sound'
 
 const ROAD_X = 17
@@ -99,30 +99,62 @@ function playEmote(friend: Entity, expression: string): void {
   avatar.expressionTriggerTimestamp = ++expressionStamp
 }
 
+const FRIEND_RUN_MS = 1_700
+const FRIEND_BACK_AT = 11_200
+const FRIEND_BACK_MS = 2_600
 const FRIEND_CHEER: readonly [number, string][] = [
-  [0, 'emotes/audience_cheer_emote.glb'], [3_200, 'handsair'], [6_800, 'emotes/audience_cheer_emote.glb'], [10_400, 'idle']
+  [FRIEND_RUN_MS + 100, 'emotes/audience_cheer_emote.glb'], [4_000, 'handsair'], [6_300, 'emotes/crowd_jump_punch_emote.glb'],
+  [8_600, 'emotes/audience_clap_high_emote.glb']
 ]
-let cheerStartedAt = 0
-let cheerStep = 0
+let cheer: { at: number; step: number; target: Vector3; backed: boolean; home: boolean } | null = null
+
+function faceTowards(friend: Entity, at: Vector3): void {
+  const from = Transform.get(friend).position
+  Transform.getMutable(friend).rotation = yaw(Math.atan2(at.x - from.x, at.z - from.z) * 180 / Math.PI)
+}
 
 function tickFriendCheer(): void {
   const friend = ringsidePresence?.friend
-  if (!friend || !AvatarShape.has(friend)) {
+  if (!cheer || !friend || !AvatarShape.has(friend)) {
+    cheer = null
     engine.removeSystem(tickFriendCheer)
     return
   }
-  const age = Date.now() - cheerStartedAt
-  while (cheerStep < FRIEND_CHEER.length && age >= FRIEND_CHEER[cheerStep]![0]) {
-    playEmote(friend, FRIEND_CHEER[cheerStep]![1])
-    cheerStep += 1
+  const age = Date.now() - cheer.at
+  const player = Transform.getOrNull(engine.PlayerEntity)?.position ?? cheer.target
+  if (age >= FRIEND_RUN_MS && !cheer.backed && !Tween.has(friend)) faceTowards(friend, player)
+  while (cheer.step < FRIEND_CHEER.length && age >= FRIEND_CHEER[cheer.step]![0]) {
+    playEmote(friend, FRIEND_CHEER[cheer.step]![1])
+    cheer.step += 1
   }
-  if (cheerStep >= FRIEND_CHEER.length) engine.removeSystem(tickFriendCheer)
+  if (!cheer.backed && age >= FRIEND_BACK_AT) {
+    cheer.backed = true
+    Tween.setMove(friend, Transform.get(friend).position, ringside, FRIEND_BACK_MS, EasingFunction.EF_LINEAR)
+    faceTowards(friend, ringside)
+    playEmote(friend, WALK)
+  }
+  if (cheer.backed && !cheer.home && age >= FRIEND_BACK_AT + FRIEND_BACK_MS) {
+    cheer.home = true
+    Tween.deleteFrom(friend)
+    Transform.getMutable(friend).position = ringside
+    Transform.getMutable(friend).rotation = yaw(-45)
+    playEmote(friend, 'idle')
+    cheer = null
+    engine.removeSystem(tickFriendCheer)
+  }
 }
 
-export function cheerFriendForWin(): void {
-  if (!ringsidePresence || cheerStep > 0 && cheerStep < FRIEND_CHEER.length) return
-  cheerStartedAt = Date.now()
-  cheerStep = 0
+export function cheerFriendForWin(player: Vector3): void {
+  const friend = ringsidePresence?.friend
+  if (!friend || cheer) return
+  const dx = player.x - CENTRE_X
+  const dz = player.z - CENTRE_Z
+  const out = Math.hypot(dx, dz) || 1
+  const target = Vector3.create(player.x + (-dz / out) * 1.1 + dx / out * .3, player.y, player.z + (dx / out) * 1.1 + dz / out * .3)
+  cheer = { at: Date.now(), step: 0, target, backed: false, home: false }
+  Tween.setMove(friend, Transform.get(friend).position, target, FRIEND_RUN_MS, EasingFunction.EF_EASEOUTQUAD)
+  faceTowards(friend, target)
+  playEmote(friend, WALK)
   engine.removeSystem(tickFriendCheer)
   engine.addSystem(tickFriendCheer)
 }

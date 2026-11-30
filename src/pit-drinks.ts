@@ -63,9 +63,9 @@ function sprayOf(parent: Entity, kind: PitDrink): Entity {
     active: true, rate: 0, loop: true, billboard: true, texture: DROP,
     simulationSpace: PBParticleSystem_SimulationSpace.PSS_LOCAL,
     maxParticles: fizz ? 28 : 18, lifetime: fizz ? .45 : .6,
-    gravity: fizz ? -.35 : 1.4,
-    shape: ParticleSystem.Shape.Sphere({ radius: fizz ? .012 : .03 }),
-    additionalForce: fizz ? Vector3.create(0, .9, -.1) : Vector3.create(0, -.2, -.25),
+    gravity: fizz ? .6 : 1.4,
+    shape: ParticleSystem.Shape.Sphere({ radius: fizz ? .008 : .03 }),
+    additionalForce: fizz ? Vector3.create(0, -.15, -1.1) : Vector3.create(0, -.2, -.25),
     initialVelocitySpeed: { start: fizz ? .25 : .1, end: fizz ? .6 : .35 },
     initialSize: { start: fizz ? .004 : .006, end: fizz ? .011 : .014 },
     sizeOverTime: { start: 1, end: fizz ? .4 : .8 },
@@ -108,15 +108,14 @@ export function poseDrinkView(view: DrinkView, drink: PitDrink | null, age: numb
     cup.rotation = burger ? Quaternion.fromEulerDegrees(-18 * tip - 10, 8 * (1 - lift), 10 * (1 - lift))
       : Quaternion.fromEulerDegrees(-106 * tip, 6 * (1 - lift), -9 * (1 - lift))
     const grip = Transform.getMutable(view.grip)
-    const hold = burger ? Vector3.rotate(Vector3.create(.035, -.04, .03), cup.rotation)
+    const hold = burger ? Vector3.rotate(Vector3.create(.085, -.045, 0), cup.rotation)
       : Vector3.create(.11, -.086, .035)
     grip.position = Vector3.add(cup.position, hold)
-    grip.rotation = burger ? Quaternion.fromEulerDegrees(-25, -20, -20)
-      : Quaternion.fromEulerDegrees(-29 + 27 * tip, -18, -18 - 24 * tip)
+    grip.rotation = Quaternion.fromEulerDegrees(-29 + 27 * tip, -18, -18 - 24 * tip)
     grip.scale = Vector3.create(.88, .88, .88)
   }
   for (const kind of ['burger', 'energy'] as const) {
-    const window = kind === 'energy' ? [110, 420] : [300, 760]
+    const window = kind === 'energy' ? [330, 760] : [300, 760]
     const live = !!inHand && drink === kind && age >= window[0]! && age < window[1]!
     const emitter = view.spray[kind]
     const rate = live ? (kind === 'energy' ? 70 : 34) : 0

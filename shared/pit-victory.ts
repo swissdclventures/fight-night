@@ -1,16 +1,19 @@
-export const VICTORY_DURATION_MS = 15_400
+export const VICTORY_DURATION_MS = 12_800
 export const VICTORY_KO_MS = 4_200
 export const VICTORY_POSE_MS = 5_000
-export const VICTORY_SECOND_POSE_MS = 10_100
+export const VICTORY_SECOND_POSE_MS = 9_400
 export const VICTORY_TITLE_MS = 4_400
-export const VICTORY_CARD_MS = 9_300
+export const VICTORY_CARD_MS = 8_800
 export const VICTORY_FIRE_MS = 4_250
-export const VICTORY_CHANT_MS = 4_300
-export const VICTORY_CHANT_CLIP_MS = 11_100
+export const VICTORY_FANFARE_MS = 3_900
+export const VICTORY_FANFARE_CLIP_MS = 7_400
+export const VICTORY_CHANT_MS = 8_800
+export const VICTORY_CHANT_CLIP_MS = 3_600
 export const VICTORY_MUSIC_LEVEL = .6
 export const VICTORY_MUSIC_UNDER_CHANT = .24
 export const CHANT_WORDS = ['RENT', 'IS', 'PAID!'] as const
-const CHANT_STARTS = [250, 1900, 3500, 5000, 6450, 8100, 9700] as const
+const CHANT_STARTS = [250, 1900] as const
+const CHANT_ROUND_MS = 1_350
 const CHANT_SYLLABLES = [0, 430, 850] as const
 const CHANT_PUNCH_MS = 280
 
@@ -20,6 +23,7 @@ export function chantBeat(ageMs: number): { lit: number; punch: number } | null 
   let start = -1
   for (const at of CHANT_STARTS) if (t >= at) start = at
   if (start < 0) return { lit: 0, punch: 0 }
+  if (start === CHANT_STARTS[CHANT_STARTS.length - 1] && t - start >= CHANT_ROUND_MS) return null
   const local = t - start
   const paid = CHANT_SYLLABLES[2]
   return {
@@ -83,11 +87,11 @@ export function victoryRank(seconds: number, drinks: number): string {
 }
 
 export const VICTORY_SLAMS = [
-  { key: 'title', at: 4_900, hold: 1_700 },
-  { key: 'level', at: 6_800, hold: 1_700 },
-  { key: 'time', at: 8_700, hold: 1_500 },
-  { key: 'hits', at: 10_400, hold: 1_400 },
-  { key: 'next', at: 12_000, hold: 3_000 }
+  { key: 'title', at: 4_400, hold: 1_500 },
+  { key: 'level', at: 5_900, hold: 1_400 },
+  { key: 'time', at: 7_300, hold: 1_300 },
+  { key: 'hits', at: 8_600, hold: 1_300 },
+  { key: 'next', at: 9_900, hold: 2_600 }
 ] as const
 export type VictorySlamKey = typeof VICTORY_SLAMS[number]['key']
 export const SLAM_IN_MS = 140

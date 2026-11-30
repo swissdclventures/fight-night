@@ -531,6 +531,20 @@ export function scrapHitPop(nowMs: number): { text: string; ageMs: number; x: nu
   return ageMs >= 0 && ageMs < HIT_POP_MS ? { ...hitPop, ageMs } : null;
 }
 
+const HURT_POP_MS = 1_250;
+let hurtPop: { text: string; at: number; blocked: boolean } | null = null;
+
+export function scrapHurtPop(nowMs: number): { text: string; ageMs: number; blocked: boolean } | null {
+  if (!hurtPop || !fight) return null;
+  const ageMs = nowMs - hurtPop.at;
+  return ageMs >= 0 && ageMs < HURT_POP_MS ? { ...hurtPop, ageMs } : null;
+}
+
+function showHurtPop(damage: number, blocked: boolean): void {
+  const points = Math.round(Math.max(0, damage) * 10);
+  hurtPop = { text: points > 0 ? `-${points}` : "0", at: Date.now(), blocked };
+}
+
 function showHitPop(damage: number, kind: ScrapMoveKind | "ground", heavy: boolean): void {
   const side = kind === "jab" || kind === "left_hook" ? -1 : kind === "cross" || kind === "right_hook" ? 1 : 0;
   const low = kind === "ground" ? .2 : kind === "front_kick" ? .1 : kind === "uppercut" ? -.02 : -.05;
@@ -2568,6 +2582,7 @@ function syncScrapFightUnsafe(input: {
     } else if (ev.kind === "beat" && ev.beat === "guard") {
       pushFx({ kind: "npc_guard" });
     } else if (ev.kind === "swing_land") {
+      showHurtPop(ev.damage, false);
       resetChain();
       const heavy = ev.swing === "cross" || ev.exposed;
       yourDmgAt = input.nowMs;
@@ -2592,6 +2607,7 @@ function syncScrapFightUnsafe(input: {
       if (fight.outcome === "pending") void triggerSceneEmote({ src: scrapEmoteBinding("hurt").ref, loop: false });
       pushFx({ kind: "hurt", heavy });
     } else if (ev.kind === "swing_blocked") {
+      showHurtPop(ev.chip, true);
       playImpact("block", ev.perfect ? 0.84 : 0.65);
       const side = scrapBlockSide(ev.swing).toUpperCase();
       contactCall = { text: ev.perfect ? `PERFECT BLOCK · ${side}` : `BLOCKED ${side}`,
@@ -2639,6 +2655,7 @@ function syncScrapFightUnsafe(input: {
       hypeMeter = scrapHypeGain(hypeMeter, "dodge");
       pushFx({ kind: "dodged", how: ev.reason === "dodge" ? "dodge" : "slip" });
     } else if (ev.kind === "heavy_blocked") {
+      showHurtPop(ev.damage, true);
       heavyTellUntil = 0;
       yourDmgAt = input.nowMs;
       playImpact("block", 1);
@@ -2651,6 +2668,7 @@ function syncScrapFightUnsafe(input: {
       void triggerSceneEmote({ src: DEFEND_EMOTE, loop: false });
       pushFx({ kind: "dodged", how: "block" });
     } else if (ev.kind === "heavy_land" || ev.kind === "upper_land") {
+      showHurtPop(ev.damage, false);
       resetChain();
       heavyTellUntil = 0;
       upperTellUntil = 0;
@@ -2846,7 +2864,9 @@ function syncScrapFightUnsafe(input: {
           );
           const heavy = turbo || punched.kind === "uppercut" || punched.kind === "front_kick";
           playImpact(heavy ? "heavy" : "body", punchVol);
-          if (heavy) playSweat(impactPos, npc.x, npc.z);
+          const felt = Math.min(3, swung.damage);
+          shake(.05 + .04 * felt, 150 + 50 * felt, t, felt >= 2 ? "heavy" : "medium");
+          playSweat(impactPos, npc.x, npc.z);
           if (!knockdown && swung.state.outcome === "pending") {
             if (feel.shockwave === "heavy" && (swung.score >= 100 || swung.charge >= 0.85)) playWorldShockwave(true);
             else if (feel.shockwave === "light" || (feel.shockwave === "heavy" && swung.charge >= 0.55)) playWorldShockwave(false);

@@ -226,6 +226,31 @@ function jolt(nowMs: number): void {
   landlordKicked(nowMs, joltCount)
 }
 
+const RECOIL_MS = 280
+let recoil: { at: number; dir: { x: number; z: number }; size: number; applied: number } | null = null
+
+function startRecoil(nowMs: number, damage: number): void {
+  if (boss === null || down()) return
+  const at = Transform.get(boss).position
+  const me = Transform.getOrNull(engine.PlayerEntity)?.position
+  const dx = me ? at.x - me.x : 0
+  const dz = me ? at.z - me.z : 1
+  const gap = Math.hypot(dx, dz) || 1
+  if (recoil) tickRecoil(recoil.at + RECOIL_MS)
+  recoil = { at: nowMs, dir: { x: dx / gap, z: dz / gap }, size: Math.min(.26, .06 + damage * .07), applied: 0 }
+}
+
+function tickRecoil(nowMs: number): void {
+  if (!recoil || boss === null) return
+  const t = Math.min(1, (nowMs - recoil.at) / RECOIL_MS)
+  const push = t >= 1 ? 0 : Math.sin(Math.PI * t) ** .6 * recoil.size
+  const delta = push - recoil.applied
+  recoil.applied = push
+  const at = Transform.get(boss).position
+  Transform.getMutable(boss).position = Vector3.create(at.x + recoil.dir.x * delta, at.y, at.z + recoil.dir.z * delta)
+  if (t >= 1) recoil = null
+}
+
 function tickJolt(nowMs: number): void {
   if (!joltAt || boss === null || joltFrom === null) return
   const t = (nowMs - joltAt) / JOLT_MS
@@ -730,6 +755,7 @@ export function applyBossFx(fxs: readonly ScrapFightFx[], nowMs: number): void {
       continue
     }
     if (fx.kind === 'landed') {
+      startRecoil(nowMs, fx.damage)
       endBreather()
       if (fx.tier === 'close') {
         playClip('guard_tighten', false)
@@ -829,6 +855,7 @@ export function tickBoss(nowMs: number, dt: number, fighting = false, advanceSpe
   tickBreather(nowMs)
   tickFall(nowMs)
   tickJolt(nowMs)
+  tickRecoil(nowMs)
   tickLandlordVoice(nowMs, boss, fighting, playTick, clipNow)
   if (show.risingUntil && nowMs >= show.risingUntil) {
     show.risingUntil = 0

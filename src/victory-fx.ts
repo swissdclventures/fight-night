@@ -1,7 +1,8 @@
 import { AudioSource, LightSource, ParticleSystem, Transform, engine, type Entity } from '@dcl/sdk/ecs'
 import { Color3, Color4, Vector3 } from '@dcl/sdk/math'
 import {
-  chantBeat, VICTORY_CHANT_CLIP_MS, VICTORY_CHANT_MS, VICTORY_DURATION_MS, VICTORY_FIRE_MS, VICTORY_KO_MS,
+  chantBeat, VICTORY_CHANT_CLIP_MS, VICTORY_CHANT_MS, VICTORY_DURATION_MS, VICTORY_FANFARE_CLIP_MS, VICTORY_FANFARE_MS,
+  VICTORY_FIRE_MS, VICTORY_KO_MS,
   VICTORY_MUSIC_LEVEL, VICTORY_MUSIC_UNDER_CHANT, type VictoryFrame
 } from '@shared/pit-victory'
 import { flareArena } from './arena'
@@ -24,17 +25,18 @@ let live = false
 let staged = false
 let stormed = false
 let chanted = false
+let fanfared = false
 let partying = false
 let nextFlare = 0
 let shownAge: number | null = null
-const cues: Record<'boom' | 'chant' | 'roar', Entity | null> = { boom: null, chant: null, roar: null }
+const cues: Record<'boom' | 'chant' | 'roar' | 'fanfare', Entity | null> = { boom: null, chant: null, roar: null, fanfare: null }
 
 export function victoryAge(): number | null {
   return shownAge
 }
 
 function playCue(slot: keyof typeof cues, clip: string, volume: number, fromMs = 0): void {
-  if (slot !== 'boom' && !soundEnabled('crowd')) return
+  if (slot === 'fanfare' ? !soundEnabled('music') : slot !== 'boom' && !soundEnabled('crowd')) return
   if (cues[slot] === null) {
     cues[slot] = engine.addEntity()
     Transform.create(cues[slot]!)
@@ -125,7 +127,7 @@ export function presentVictory(frame: VictoryFrame | null): void {
   if (!frame || frame.ageMs >= VICTORY_DURATION_MS) {
     shownAge = null
     if (staged) {
-      staged = stormed = chanted = false
+      staged = stormed = chanted = fanfared = false
       setVictoryMusic(false)
       stopCues()
     }
@@ -151,7 +153,14 @@ export function presentVictory(frame: VictoryFrame | null): void {
     if (age < 1_500) playCue('boom', 'sounds/pit/ko-boom.mp3', 1)
   }
   const beat = chantBeat(age)
-  setVictoryMusic(true, beat ? VICTORY_MUSIC_UNDER_CHANT : VICTORY_MUSIC_LEVEL)
+  const fanfareOn = age >= VICTORY_FANFARE_MS && age < VICTORY_FANFARE_MS + VICTORY_FANFARE_CLIP_MS
+  setVictoryMusic(true, fanfareOn ? 0 : beat ? VICTORY_MUSIC_UNDER_CHANT : VICTORY_MUSIC_LEVEL)
+  if (!fanfared && age >= VICTORY_FANFARE_MS) {
+    fanfared = true
+    if (age - VICTORY_FANFARE_MS < VICTORY_FANFARE_CLIP_MS - 1_500) {
+      playCue('fanfare', 'sounds/pit/victory-fanfare.mp3', 1, age - VICTORY_FANFARE_MS)
+    }
+  }
   if (age >= nextFlare) {
     nextFlare = age + (age < VICTORY_KO_MS ? 1_400 : 450)
     flareArena()
@@ -166,7 +175,7 @@ export function presentVictory(frame: VictoryFrame | null): void {
   if (!chanted && age >= VICTORY_CHANT_MS) {
     chanted = true
     if (age - VICTORY_CHANT_MS < VICTORY_CHANT_CLIP_MS - 1_500) {
-      playCue('chant', 'sounds/pit/crowd-rent-paid-wild.mp3', 1, age - VICTORY_CHANT_MS)
+      playCue('chant', 'sounds/pit/crowd-rent-paid-short.mp3', .85, age - VICTORY_CHANT_MS)
     }
   }
   partying = age >= VICTORY_KO_MS

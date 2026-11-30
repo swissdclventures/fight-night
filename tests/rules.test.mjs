@@ -361,15 +361,17 @@ test('the warm-up plays every move once, slowly, then ends', () => {
   assert.ok(ended >= standIn.WARM_UP_FIRST_MS + 14 * standIn.WARM_UP_STEP_MS)
 })
 
-test('the win chant lights RENT, IS, PAID in order, seven times, to the end', () => {
+test('the win chant lights RENT, IS, PAID in order, twice, after the fanfare', () => {
   assert.equal(victory.chantBeat(victory.VICTORY_CHANT_MS - 1), null)
   assert.equal(victory.chantBeat(victory.VICTORY_DURATION_MS), null)
+  assert.ok(victory.VICTORY_FANFARE_MS < victory.VICTORY_CHANT_MS, 'the fanfare comes first')
   let rounds = 0
   let last = 0
   let punched = false
   for (let age = victory.VICTORY_CHANT_MS; age < victory.VICTORY_DURATION_MS; age += 10) {
     const beat = victory.chantBeat(age)
-    assert.ok(beat && beat.lit >= 0 && beat.lit <= 3 && beat.punch >= 0 && beat.punch <= 1)
+    if (!beat) continue
+    assert.ok(beat.lit >= 0 && beat.lit <= 3 && beat.punch >= 0 && beat.punch <= 1)
     if (beat.punch > 0) {
       assert.equal(beat.lit, 3, 'only PAID lands the punch')
       punched = true
@@ -378,9 +380,9 @@ test('the win chant lights RENT, IS, PAID in order, seven times, to the end', ()
     if (beat.lit === 3 && last !== 3) rounds += 1
     last = beat.lit
   }
-  assert.equal(rounds, 7)
+  assert.equal(rounds, 2)
   assert.ok(punched)
-  assert.ok(victory.VICTORY_CHANT_MS + victory.VICTORY_CHANT_CLIP_MS >= victory.VICTORY_DURATION_MS - 200, 'the chant runs to the end')
+  assert.ok(victory.VICTORY_CHANT_MS + victory.VICTORY_CHANT_CLIP_MS <= victory.VICTORY_DURATION_MS, 'the chant is short')
   assert.ok(victory.VICTORY_MUSIC_UNDER_CHANT <= victory.VICTORY_MUSIC_LEVEL / 2, 'the music ducks under the chant')
   assert.deepEqual([...victory.CHANT_WORDS], ['RENT', 'IS', 'PAID!'])
 })
@@ -740,4 +742,21 @@ test('each pickup has its own sounds: the burger never fizzes', () => {
   assert.match(arcade, /burger: \{ grab: null, consume: 'sounds\/pit\/eat-burger\.mp3' \}/)
   const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
   assert.ok(!fight.includes('sounds/pit/item-grab.mp3') && !fight.includes('sounds/pit/drink-energy.mp3'), 'pickup sounds come from the one table')
+})
+
+test('your damage shows in one fixed spot, red when it lands, grey when blocked', () => {
+  const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
+  for (const call of ['showHurtPop(ev.damage, false);', 'showHurtPop(ev.chip, true);', 'showHurtPop(ev.damage, true);']) {
+    assert.ok(fight.includes(call), call)
+  }
+  const ui = readFileSync(join(root, 'src/plugins/scrap-fight-ui.tsx'), 'utf8')
+  assert.ok(ui.includes('{hurtPopView(nowMs, touch, width)}'), 'anchored under your own bars')
+})
+
+test('the win has its own fanfare and the friend comes over', () => {
+  assert.ok(existsSync(join(root, 'sounds/pit/victory-fanfare.mp3')))
+  const fx = readFileSync(join(root, 'src/victory-fx.ts'), 'utf8')
+  assert.ok(fx.includes("playCue('fanfare', 'sounds/pit/victory-fanfare.mp3'"))
+  const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
+  assert.ok(drive.includes('Tween.setMove(friend, Transform.get(friend).position, target, FRIEND_RUN_MS'))
 })

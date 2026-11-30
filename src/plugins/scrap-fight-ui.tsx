@@ -11,6 +11,7 @@ import {
   scrapFightHud,
   scrapContactCall,
   scrapHitPop,
+  scrapHurtPop,
   scrapVictoryStats,
   scrapUiDodge,
   scrapUiBreakaway,
@@ -194,6 +195,7 @@ function topMeters(s: Hud, nowMs: number, touch: boolean) {
         {gameBar({ id: 'you', label: 'YOU', family: 'you', value: s.yourHp, max: s.yourMax, chip: s.yourChip, large: true, width, nowMs })}
         <UiEntity uiTransform={{ width, margin: { top: 4 }, pointerFilter: 'none' }}>
           {gameBar({ id: 'stamina', label: s.tired ? 'OUT OF BREATH' : 'STAMINA', family: 'stamina', value: s.stamina, max: s.staminaMax, width, nowMs })}
+          {hurtPopView(nowMs, touch, width)}
         </UiEntity>
         {s.tired ? <Label value="STOP PUNCHING · CATCH YOUR BREATH" fontSize={touch ? 13 : px(17)}
           color={Color4.create(1, .45, .3, tiredBeat)} uiTransform={{ height: px(24), margin: { top: 3 } }} /> : null}
@@ -336,27 +338,78 @@ function introCardView(card: ScrapIntroCard, alpha: number, touch: boolean) {
   )
 }
 
+function popCurve(ageMs: number, lifeMs: number): { alpha: number; scale: number; rise: number } {
+  const u = Math.min(1, ageMs / lifeMs)
+  const slam = Math.max(0, 1 - ageMs / 110)
+  return {
+    alpha: Math.min(1, ageMs / 50, (1 - u) / .35),
+    scale: 1 + .9 * slam * slam - .08 * Math.max(0, u - .6),
+    rise: u * u
+  }
+}
+
+function stampedNumber(text: string, size: number, tint: Color4, alpha: number, key: string) {
+  const edge = Math.max(2, Math.round(size * .055))
+  const width = Math.round(size * (text.length * .62 + 1))
+  const height = Math.round(size * 1.2)
+  const ink = Color4.create(.035, 0, 0, .92 * alpha)
+  const at = (dx: number, dy: number, color: Color4, id: string) => (
+    <Label key={`${key}-${id}`} value={text} fontSize={size} color={color} textAlign="middle-center"
+      uiTransform={{ positionType: 'absolute', position: { left: dx, top: dy }, width, height, pointerFilter: 'none' }} />
+  )
+  return (
+    <UiEntity key={key} uiTransform={{ positionType: 'absolute', position: { left: -width / 2, top: -height / 2 }, width, height,
+      pointerFilter: 'none' }}>
+      {at(-edge, 0, ink, 'l')}
+      {at(edge, 0, ink, 'r')}
+      {at(0, -edge, ink, 'u')}
+      {at(edge, edge * 2, ink, 'd')}
+      {at(0, 0, Color4.create(tint.r, tint.g, tint.b, alpha), 'f')}
+    </UiEntity>
+  )
+}
+
+function softGlow(size: number, color: Color4) {
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { left: -size / 2, top: -size / 2 }, width: size, height: size,
+      pointerFilter: 'none' }}
+      uiBackground={{ texture: { src: 'images/hit-glow.png' }, textureMode: 'stretch', color }} />
+  )
+}
+
 function hitPopView(nowMs: number, touch: boolean) {
   const pop = scrapHitPop(nowMs)
   if (!pop) return null
-  const u = pop.ageMs / 950
-  const fade = Math.max(0, Math.min(1, (1 - u) / .55))
-  const burst = 1 - (1 - Math.min(1, u * 2.2)) ** 2
-  const glow = Math.round((touch ? 70 : px(96)) * (.55 + .9 * burst))
-  const size = Math.round((touch ? 22 : px(30)) * (1 + .35 * Math.max(0, 1 - u * 6)))
-  const tint = pop.heavy ? Color4.create(.86, .09, .06, fade) : Color4.create(.96, .93, .86, fade)
-  const rise = Math.round((touch ? 18 : px(26)) * u)
+  const curve = popCurve(pop.ageMs, 950)
+  const burst = 1 - (1 - Math.min(1, pop.ageMs / 380)) ** 2
+  const glowFade = Math.max(0, 1 - pop.ageMs / 620)
+  const glow = Math.round((touch ? 110 : px(170)) * (.45 + 1.05 * burst))
+  const size = Math.round((touch ? 34 : px(50)) * curve.scale)
+  const tint = pop.heavy ? Color4.create(.86, .09, .06, 1) : Color4.create(.96, .93, .86, 1)
+  const rise = Math.round((touch ? 26 : px(40)) * curve.rise)
   return (
     <UiEntity uiTransform={{ positionType: 'absolute', position: { left: `${50 + pop.x * 100}%`, top: `${50 + pop.y * 100}%` },
       width: 1, height: 1, pointerFilter: 'none' }}>
-      <UiEntity uiTransform={{ positionType: 'absolute', position: { left: -glow / 2, top: -glow / 2 }, width: glow, height: glow,
-        pointerFilter: 'none' }}
-        uiBackground={{ texture: { src: 'images/hit-glow.png' }, textureMode: 'stretch',
-          color: pop.heavy ? Color4.create(1, .32, .18, .62 * fade) : Color4.create(1, .93, .8, .5 * fade) }} />
-      <UiEntity uiTransform={{ positionType: 'absolute', position: { left: -60, top: -size / 2 - rise }, width: 120, height: size + 8,
-        justifyContent: 'center', alignItems: 'center', pointerFilter: 'none' }}>
-        <Label value={pop.text} fontSize={size} color={tint} textAlign="middle-center" uiTransform={{ pointerFilter: 'none' }} />
+      {softGlow(glow, pop.heavy ? Color4.create(1, .3, .15, .7 * glowFade) : Color4.create(1, .9, .72, .55 * glowFade))}
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 0, top: -rise }, width: 1, height: 1, pointerFilter: 'none' }}>
+        {stampedNumber(pop.text, size, tint, curve.alpha, 'hit-pop')}
       </UiEntity>
+    </UiEntity>
+  )
+}
+
+function hurtPopView(nowMs: number, touch: boolean, width: number) {
+  const pop = scrapHurtPop(nowMs)
+  if (!pop) return null
+  const curve = popCurve(pop.ageMs, 1250)
+  const size = Math.round((touch ? 40 : px(66)) * curve.scale * (pop.blocked ? .8 : 1))
+  const tint = pop.blocked ? Color4.create(.62, .6, .56, 1) : Color4.create(.9, .07, .04, 1)
+  const glowFade = Math.max(0, 1 - pop.ageMs / 700)
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { left: Math.round(width * .22), top: touch ? 34 : px(58) },
+      width: 1, height: 1, pointerFilter: 'none' }}>
+      {pop.blocked ? null : softGlow(Math.round((touch ? 120 : px(190)) * (.6 + .5 * (1 - glowFade))), Color4.create(1, .1, .05, .55 * glowFade))}
+      {stampedNumber(pop.text, size, tint, curve.alpha, 'hurt-pop')}
     </UiEntity>
   )
 }

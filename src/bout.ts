@@ -34,6 +34,7 @@ import { showEventsFrom } from '@shared/pit-show'
 import { tickRingsideShow } from './ringside-show'
 import { watchFighter } from './fighter-proxy'
 import { presentVictory } from './victory-fx'
+import { VICTORY_KO_MS } from '@shared/pit-victory'
 import { cheerFriendForWin } from './night-drive'
 import { setPhoneFightControls } from './phone-controls'
 import { startDefeatShow, stopDefeatShow } from './defeat-fx'
@@ -60,7 +61,7 @@ const config: ScrapConfig = { ...defaultScrapConfig(), enabled: true }
 const RESCUE_DEPTH_M = 0.7
 const RESCUE_RETRY_MS = 850
 const RESULT_HOLD_MS = 9_000
-const WIN_HOLD_MS = 17_400
+const WIN_HOLD_MS = 14_800
 const WATCH_RADIUS = CIRCLE_RADIUS_M + 1
 const WATCH_HEADROOM_M = 4
 
@@ -389,9 +390,10 @@ function tick(dt: number): void {
   presentFloorDrink(drink, drink !== null)
   presentLastResortCrowd(resort, resort?.phase === 'offer')
   const victory = scrapVictoryFrame(nowMs)
-  if (victory && !friendCheered) {
+  if (victory && victory.ageMs >= VICTORY_KO_MS - 300 && !friendCheered) {
     friendCheered = true
-    cheerFriendForWin()
+    const me = Transform.getOrNull(engine.PlayerEntity)?.position
+    if (me) cheerFriendForWin(me)
   }
   if (!victory) friendCheered = false
   presentVictory(victory)

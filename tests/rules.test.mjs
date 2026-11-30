@@ -10,7 +10,7 @@ import { AVERAGE, manyBouts, NEWCOMER, SHARP, SLOPPY } from './bout-bot.mjs'
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const out = mkdtempSync(join(tmpdir(), 'fight-night-rules-'))
 await build({
-  entryPoints: ['scrap-fight', 'pit-boss', 'pit-show', 'pit-queue', 'pit-audience', 'stand-in', 'pit-victory', 'pit-specials'].map(name => join(root, `shared/${name}.ts`)),
+  entryPoints: ['scrap-fight', 'pit-boss', 'pit-show', 'pit-queue', 'pit-audience', 'stand-in', 'pit-victory', 'pit-specials', 'npc-load', 'sound-channel'].map(name => join(root, `shared/${name}.ts`)),
   bundle: true, format: 'esm', platform: 'neutral', outdir: out, outExtension: { '.js': '.mjs' }, logLevel: 'silent'
 })
 const rules = await import(pathToFileURL(join(out, 'scrap-fight.mjs')).href)
@@ -21,6 +21,8 @@ const fans = await import(pathToFileURL(join(out, 'pit-audience.mjs')).href)
 const standIn = await import(pathToFileURL(join(out, 'stand-in.mjs')).href)
 const victory = await import(pathToFileURL(join(out, 'pit-victory.mjs')).href)
 const specials = await import(pathToFileURL(join(out, 'pit-specials.mjs')).href)
+const npcLoad = await import(pathToFileURL(join(out, 'npc-load.mjs')).href)
+const channels = await import(pathToFileURL(join(out, 'sound-channel.mjs')).href)
 
 const round = phase => boss.landlordTiming(phase)
 const fresh = (phase = 0) => rules.emptyScrapFight(0, 5, round(phase), 0, 2)
@@ -819,4 +821,70 @@ test('the drive starts with the driver seated, keeps its length, and the island 
   const props = readFileSync(join(root, 'src/arena-props.ts'), 'utf8')
   assert.ok(props.includes('if (!insideScene(x, z, reach)) return'))
   assert.ok(!props.includes('MeshCollider'))
+})
+
+test('people are only filmed once their look has had time to load', () => {
+  const look = npcLoad.npcLookKey('body', ['b', 'a'])
+  assert.equal(look, npcLoad.npcLookKey('body', ['a', 'b']))
+  assert.equal(npcLoad.npcReadyAt(1_000, 1_000), 1_000 + npcLoad.NPC_COLD_LOAD_MS)
+  assert.equal(npcLoad.npcReadyAt(60_000, 1_000), 60_000 + npcLoad.NPC_WARM_LOAD_MS)
+  assert.ok(npcLoad.NPC_COLD_LOAD_MS >= 6_000)
+  const sources = []
+  const walk = dir => {
+    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`
+      if (entry.isDirectory()) walk(rel)
+      else if (/\.tsx?$/.test(entry.name)) sources.push(rel)
+    }
+  }
+  walk('src')
+  walk('shared')
+  const makers = sources.filter(rel => /AvatarShape\.(create|createOrReplace)\(/.test(readFileSync(join(root, rel), 'utf8')))
+  assert.deepEqual(makers, ['src/npc-avatar.ts'])
+  const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
+  assert.ok(drive.includes('npcAvatarReady(stage.friend, now)'), 'the drive waits for its driver')
+  assert.ok(/startNightDrive\(\): void \{\s+void loadNightDriveEmotes\(\)\s+prepareDriver\(\)/.test(drive), 'the driver is dressed when the scene starts')
+  assert.ok(drive.includes("stageFriend(stage, 'fight-night-friend-walk', liftFriend, -23)"))
+  assert.ok(drive.includes("stageFriend(stage, 'fight-night-friend-arena', arenaEntry, 12)"))
+})
+
+test('music, crowd and effects each have their own switch', () => {
+  assert.equal(channels.soundChannel('sounds/pit/victory-music.mp3'), 'music')
+  assert.equal(channels.soundChannel('sounds/pit/crowd-roar-1.mp3'), 'crowd')
+  assert.equal(channels.soundChannel('sounds/pit/lobby-taunt-1.mp3'), 'crowd')
+  assert.equal(channels.soundChannel('sounds/intro/friend.mp3'), 'voice')
+  for (const clip of ['sounds/pit/barrel-fire.mp3', 'sounds/pit/heavy-0.wav', 'sounds/scrap/punch-light.wav', 'sounds/intro/truck-motor.wav']) {
+    assert.equal(channels.soundChannel(clip), 'effects', clip)
+  }
+  const ui = readFileSync(join(root, 'src/ui.tsx'), 'utf8')
+  for (const channel of ['crowd', 'music', 'effects']) assert.ok(ui.includes(`toggleSound('${channel}')`), channel)
+  const sound = readFileSync(join(root, 'src/fight-night-sound.ts'), 'utf8')
+  assert.ok(sound.includes('engine.addSystem(gateEffects, EFFECTS_GATE_PRIORITY)'))
+  assert.match(sound, /const EFFECTS_GATE_PRIORITY = 0\b/)
+})
+
+test('a win is scored by the anthem alone and the barrels only crackle', () => {
+  assert.ok(!existsSync(join(root, 'sounds/scrap/victory.wav')))
+  const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
+  assert.ok(!fight.includes('victory.wav'))
+  const arena = readFileSync(join(root, 'src/arena.ts'), 'utf8')
+  assert.match(arena, /const FIRE_VOLUME = 0?\.[0-8]\b/)
+})
+
+test('a win ends with the drive away: the boss stays down in the arena shot and the song is music', () => {
+  const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
+  const arenaEnd = Number(drive.match(/const OUT_ARENA_END = ([\d.]+)/)[1])
+  const arenaHold = Number(drive.match(/export const DRIVE_AWAY_ARENA_MS = ([\d_]+)/)[1].replace(/_/g, ''))
+  assert.ok(arenaHold >= arenaEnd * 1000 + 500, 'the fight ends only after the camera has left the arena')
+  assert.ok(existsSync(join(root, drive.match(/export const DRIVE_SONG = '([^']+)'/)[1])))
+  assert.ok(existsSync(join(root, 'emotes/fn_sprint_emote.glb')))
+  assert.match(drive, /const chaseEye = point\(ROAD_X \+ [\d.]+, ROAD_Y \+ [\d.]+, TRUCK_Z - [0-7](\.\d+)?\)/, 'cameras stay inside the scene')
+  assert.ok(drive.includes('engine.addSystem(tickDeparture, DEPARTURE_PRIORITY)'), 'the drive away holds the camera after the fight code runs')
+  assert.equal(channels.soundChannel('sounds/pit/drive-away-song.mp3'), 'music')
+  const bout = readFileSync(join(root, 'src/bout.ts'), 'utf8')
+  assert.ok(bout.includes('prepareDriveAway()'))
+  assert.ok(bout.includes('startDriveAway(scrapBossLevel())'))
+  const ui = readFileSync(join(root, 'src/ui.tsx'), 'utf8')
+  assert.ok(ui.includes("chooseAfterDriveAway('fight')") && ui.includes("chooseAfterDriveAway('pit')"))
+  assert.ok(ui.includes('if (consumeDriveAwayFight()) nextFightUntil = now + NEXT_FIGHT_WAIT_MS'))
 })

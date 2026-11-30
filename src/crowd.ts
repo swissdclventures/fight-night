@@ -7,6 +7,7 @@ import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import type { DrinkOffer, PitDrink } from '@shared/pit-arcade'
 import { RESORT_AIM_EMOTE, type LastResortFrame } from '@shared/pit-last-resort'
 import { npcAvatarId } from '@shared/stand-in'
+import { createNpcAvatar } from './npc-avatar'
 import { getSceneInformation } from '~system/Runtime'
 import { CENTRE_X, CENTRE_Z, CIRCLE_RADIUS_M, DECK_Y, FIGHT_FLOOR_Y, PLAYER_MARK } from './layout'
 import { fightIntensity, setFightMusic, soundEnabled } from './fight-night-sound'
@@ -881,7 +882,7 @@ export function createCrowd(): void {
       }
       crowd.push(person)
       const feminine = index % 3 === 0
-      AvatarShape.create(entity, {
+      createNpcAvatar(entity, {
         id: npcAvatarId(`the-pit-spectator-${index}`),
         name: '',
         bodyShape: base + (feminine ? 'BaseFemale' : 'BaseMale'),

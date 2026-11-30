@@ -2510,7 +2510,7 @@ function tickBossLastResort(npc: ScrapFightActor, now: number, allowed: boolean,
     fight = { ...fight, outcome: pendingResult, theirHp: activity.showdown.landlordDefeated ? 0 : fight.theirHp };
     noteRecord(fightNpcIndex, won ? "win" : "loss");
     if (!won && !activity.showdown.landlordDefeated) pushFx({ kind: "lost" });
-    playSfx(won ? "sounds/scrap/victory.wav" : "sounds/scrap/game-over.wav", .65);
+    if (!won) playSfx("sounds/scrap/game-over.wav", .65);
   }
   return true;
 }

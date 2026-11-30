@@ -34,8 +34,8 @@ import { showEventsFrom } from '@shared/pit-show'
 import { tickRingsideShow } from './ringside-show'
 import { watchFighter } from './fighter-proxy'
 import { presentVictory } from './victory-fx'
-import { VICTORY_KO_MS } from '@shared/pit-victory'
-import { cheerFriendForWin } from './night-drive'
+import { VICTORY_DURATION_MS, VICTORY_KO_MS } from '@shared/pit-victory'
+import { cheerFriendForWin, DRIVE_AWAY_ARENA_MS, prepareDriveAway, startDriveAway } from './night-drive'
 import { setPhoneFightControls } from './phone-controls'
 import { startDefeatShow, stopDefeatShow } from './defeat-fx'
 import { setFightIntensity } from './fight-night-sound'
@@ -62,6 +62,7 @@ const RESCUE_DEPTH_M = 0.7
 const RESCUE_RETRY_MS = 850
 const RESULT_HOLD_MS = 9_000
 const WIN_HOLD_MS = 16_000
+let driveAwayAt = 0
 const WATCH_RADIUS = CIRCLE_RADIUS_M + 1
 const WATCH_HEADROOM_M = 4
 
@@ -415,11 +416,21 @@ function tick(dt: number): void {
     return
   }
   if (result && session.phase === 'fight') {
-    if (result === 'player_win') recordLeaderboardWin(leaderboardAttempt, scrapVictoryStats().ms, scrapBossLevel())
+    if (result === 'player_win') {
+      recordLeaderboardWin(leaderboardAttempt, scrapVictoryStats().ms, scrapBossLevel())
+      if (localTurn) prepareDriveAway()
+    }
+    driveAwayAt = 0
     session = { ...session, phase: 'resolve', outcome: result }
     resolveAt = nowMs + (result === 'player_win' ? WIN_HOLD_MS : RESULT_HOLD_MS)
   }
-  if (session.phase === 'resolve' && (consumeScrapFightProceed() || nowMs >= resolveAt)) {
+  if (session.phase === 'resolve' && session.outcome === 'player_win' && !driveAwayAt && localTurn &&
+      ((victory?.ageMs ?? 0) >= VICTORY_DURATION_MS || consumeScrapFightProceed() || nowMs >= resolveAt)) {
+    driveAwayAt = nowMs
+    startDriveAway(scrapBossLevel())
+    resolveAt = nowMs + DRIVE_AWAY_ARENA_MS
+  }
+  if (session.phase === 'resolve' && ((!driveAwayAt && consumeScrapFightProceed()) || nowMs >= resolveAt)) {
     const outcome = session.outcome === 'player_win' ? 'won' : 'lost'
     const retry = localTurn && pitCanRetry(localTurn, outcome)
     end(outcome)

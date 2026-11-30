@@ -9,6 +9,7 @@ import {
 import { bossActor } from './boss'
 import { CENTRE_X, CENTRE_Z, DECK_Y } from './layout'
 import { hideAvatarOf } from './own-body'
+import { createNpcAvatar, redressNpcAvatar } from './npc-avatar'
 
 const PROXY_ID = npcAvatarId('fight-night-fighter')
 const MOVE_PATHS = Object.values(FIGHTER_MOVES).map(move => move.path)
@@ -54,7 +55,7 @@ function lookOf(source: Entity): StandInLook {
 }
 
 function dress(entity: Entity, look: StandInLook, name: string): void {
-  AvatarShape.createOrReplace(entity, {
+  redressNpcAvatar(entity, {
     id: PROXY_ID, name, bodyShape: look.body, skinColor: look.skin, hairColor: look.hair, eyeColor: look.eyes,
     wearables: [...look.wearables], emotes: urns
   })
@@ -151,7 +152,7 @@ export function startFighterProxy(): void {
   void armMoves().then(() => {
     const entity = engine.addEntity()
     Transform.create(entity, { position: Vector3.create(CENTRE_X, DECK_Y - 4, CENTRE_Z), scale: Vector3.create(.02, .02, .02) })
-    AvatarShape.create(entity, { id: npcAvatarId('fight-night-warm-up'), name: '', bodyShape: BASE_BODY, wearables: [], emotes: urns })
+    createNpcAvatar(entity, { id: npcAvatarId('fight-night-warm-up'), name: '', bodyShape: BASE_BODY, wearables: [], emotes: urns })
     warmUp = { entity, startedAt: Date.now(), step: -1 }
     engine.addSystem(tickWarmUp)
   })

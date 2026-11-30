@@ -115,7 +115,7 @@ const proxyFile = text.get('src/fighter-proxy.ts') ?? ''
 if (/triggerSceneEmote/.test(proxyFile) || !/expressionTriggerId/.test(proxyFile)) {
   fail('src/fighter-proxy.ts: the fighter stand-in plays its moves by expression trigger.')
 }
-if (count(proxyFile, 'AvatarShape.createOrReplace(') !== 1 || !/standInNeedsDress\(/.test(proxyFile) ||
+if (count(proxyFile, 'redressNpcAvatar(') !== 1 || !/standInNeedsDress\(/.test(proxyFile) ||
     !/standInCoversFighter\(/.test(proxyFile)) {
   fail('src/fighter-proxy.ts: the stand-in is dressed once and again only when its look changes (shared/stand-in.ts).')
 }
@@ -124,13 +124,18 @@ if (!/proxy\.fallen && move !== 'collapse'/.test(proxyFile) || !/health <= 0 && 
 }
 if (!/standInShownGap\(/.test(proxyFile)) fail('src/fighter-proxy.ts: watchers must see the fighter at punching distance.')
 for (const [name, source] of text) {
-  const made = count(source, 'AvatarShape.create(') + count(source, 'AvatarShape.createOrReplace(')
-  if (made && count(source, 'npcAvatarId(') < made) {
+  if (name === 'src/npc-avatar.ts') continue
+  const made = count(source, 'createNpcAvatar(') + count(source, 'redressNpcAvatar(') +
+    count(source, 'stageNpcAvatar(') - count(source, "from './npc-avatar'")
+  if (made > 0 && count(source, 'npcAvatarId(') < 1) {
     fail(`${name}: every scene avatar needs id: npcAvatarId(...).`)
   }
 }
-for (const name of filesWith('AvatarShape.createOrReplace(')) {
-  if (name !== 'src/fighter-proxy.ts') fail(`${name}: create an avatar once and change fields with getMutable.`)
+for (const name of [...filesWith('AvatarShape.create('), ...filesWith('AvatarShape.createOrReplace(')]) {
+  if (name !== 'src/npc-avatar.ts') fail(`${name}: scene avatars are made through src/npc-avatar.ts.`)
+}
+for (const name of filesWith('redressNpcAvatar(')) {
+  if (name !== 'src/fighter-proxy.ts' && name !== 'src/npc-avatar.ts') fail(`${name}: create an avatar once and change fields with getMutable.`)
 }
 if (!/fighterMove\(event\.move/.test(text.get('src/ringside-show.ts') ?? '')) {
   fail('src/ringside-show.ts: every attack event must be played on the fighter stand-in.')

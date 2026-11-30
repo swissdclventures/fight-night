@@ -10,7 +10,7 @@ import { ScrapFightRoot } from './plugins/scrap-fight-ui'
 import { BONE_DIM, FIGHT_FONT, buttonBg, panelBg } from './ui-kit'
 import { FightLabel as Label } from './fight-label'
 import { sideInviteView } from './side-scrap'
-import { nightDriveView, skipNightDrive, watchNightDrive } from './night-drive'
+import { chooseAfterDriveAway, consumeDriveAwayFight, nightDriveView, skipNightDrive, watchNightDrive } from './night-drive'
 import { scrapTouchControls } from './plugins/scrap-platform'
 import { scrapHookLabel } from '@shared/scrap-moves'
 import { loadLeaderboard, playerLevel } from './leaderboard'
@@ -192,7 +192,30 @@ function hideUiHint() {
   )
 }
 
+const NEXT_FIGHT_WAIT_MS = 15_000
+let nextFightUntil = 0
+
+function tickNextFight(): void {
+  const now = Date.now()
+  if (consumeDriveAwayFight()) nextFightUntil = now + NEXT_FIGHT_WAIT_MS
+  if (!nextFightUntil) return
+  if (now > nextFightUntil) {
+    nextFightUntil = 0
+    return
+  }
+  const call = queueHud()?.button
+  if (call !== undefined && PRIMARY.includes(call)) {
+    nextFightUntil = 0
+    interactWithQueue()
+  }
+}
+
 function tickLobbyKeys(): void {
+  tickNextFight()
+  if (nightDriveView()?.outro?.choices && inputSystem.isTriggered(InputAction.IA_ACTION_6, PointerEventType.PET_DOWN)) {
+    chooseAfterDriveAway('pit')
+    return
+  }
   if (nightDriveView() || boardOpen || queueView().active?.fighting === true || !inputSystem.isTriggered(InputAction.IA_ACTION_6, PointerEventType.PET_DOWN)) return
   const queue = queueHud()
   if (queue?.leaveRematch) leaveSoloRematch()
@@ -236,6 +259,7 @@ function cornerTools(watching: boolean, fighting: boolean) {
         }} uiBackground={panelBg(charcoal)}>
           {button(`Crowd · ${soundEnabled('crowd') ? 'On' : 'Off'}`, () => toggleSound('crowd'), 132)}
           {button(`Music · ${soundEnabled('music') ? 'On' : 'Off'}`, () => toggleSound('music'), 132)}
+          {button(`Effects · ${soundEnabled('effects') ? 'On' : 'Off'}`, () => toggleSound('effects'), 132)}
           {queue?.button === 'Fight now' && button('Replay intro', () => { soundOpen = false; watchNightDrive() }, 132)}
         </UiEntity>
       )}
@@ -327,6 +351,37 @@ function audiencePanel() {
   )
 }
 
+function outroTitles(outro: NonNullable<NonNullable<ReturnType<typeof nightDriveView>>['outro']>, k: number) {
+  if (outro.titleAlpha <= 0) return null
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: '14%', left: 0 }, width: '100%',
+      flexDirection: 'column', alignItems: 'center', pointerFilter: 'none' }}>
+      <Label value={outro.title} fontSrc={FIGHT_FONT} font="serif" color={Color4.create(.86, .09, .07, outro.titleAlpha)}
+        fontSize={Math.round(92 * k)} textAlign="middle-center" uiTransform={{ height: Math.round(104 * k), pointerFilter: 'none' }} />
+      {outro.subAlpha > 0 && (
+        <Label value={outro.sub} fontSrc={FIGHT_FONT} font="serif" color={Color4.create(cream.r, cream.g, cream.b, outro.subAlpha)}
+          fontSize={Math.round(30 * k)} textAlign="middle-center" uiTransform={{ height: Math.round(40 * k), pointerFilter: 'none' }} />
+      )}
+    </UiEntity>
+  )
+}
+
+function outroButtons(outro: NonNullable<NonNullable<ReturnType<typeof nightDriveView>>['outro']>, k: number, touch: boolean) {
+  if (!outro.choices) {
+    return button(touch ? 'SKIP' : 'SKIP  ·  E', () => chooseAfterDriveAway('fight'), Math.round(220 * k), false,
+      Math.round(56 * k), Math.round(28 * k))
+  }
+  return (
+    <UiEntity uiTransform={{ flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none' }}>
+      {button(touch ? outro.next : `${outro.next}  ·  E`, () => chooseAfterDriveAway('fight'), Math.round(380 * k), true,
+        Math.round(78 * k), Math.round(38 * k))}
+      <UiEntity uiTransform={{ width: Math.round(18 * k), pointerFilter: 'none' }} />
+      {button(touch ? 'BACK TO THE PIT' : 'BACK TO THE PIT  ·  4', () => chooseAfterDriveAway('pit'), Math.round(300 * k), false,
+        Math.round(78 * k), Math.round(28 * k))}
+    </UiEntity>
+  )
+}
+
 function introLayer(intro: NonNullable<ReturnType<typeof nightDriveView>>) {
   const k = scale()
   const touch = scrapTouchControls()
@@ -337,6 +392,7 @@ function introLayer(intro: NonNullable<ReturnType<typeof nightDriveView>>) {
         width: '100%', height: '100%', pointerFilter: 'none' }}
         uiBackground={{ color: Color4.create(0, 0, 0, intro.fade) }} />
       {intro.loading ? arrivalCard() : null}
+      {intro.outro ? outroTitles(intro.outro, k) : null}
       <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: touch ? '8%' : '7%', left: 0 },
         width: '100%', flexDirection: 'column', alignItems: 'center', pointerFilter: 'none' }}>
         {intro.caption && (
@@ -347,7 +403,8 @@ function introLayer(intro: NonNullable<ReturnType<typeof nightDriveView>>) {
               textAlign="middle-center" textWrap="wrap" />
           </UiEntity>
         )}
-        {button(touch ? 'SKIP' : 'SKIP  ·  E', skipNightDrive, Math.round(300 * k), true, Math.round(78 * k), Math.round(40 * k))}
+        {intro.outro ? outroButtons(intro.outro, k, touch)
+          : button(touch ? 'SKIP' : 'SKIP  ·  E', skipNightDrive, Math.round(300 * k), true, Math.round(78 * k), Math.round(40 * k))}
       </UiEntity>
     </UiEntity>
   )
@@ -355,7 +412,12 @@ function introLayer(intro: NonNullable<ReturnType<typeof nightDriveView>>) {
 
 export function mountUi(): void {
   onActionKey('primary', () => {
-    if (nightDriveView()) {
+    const drive = nightDriveView()
+    if (drive?.outro) {
+      chooseAfterDriveAway('fight')
+      return
+    }
+    if (drive) {
       skipNightDrive()
       return
     }

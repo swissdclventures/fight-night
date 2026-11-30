@@ -1,13 +1,16 @@
 import {
-  AssetLoad, AssetLoadLoadingState, AudioSource, AvatarShape, ColliderLayer, EasingFunction, engine, Entity, GltfContainer, GltfContainerLoadingState,
-  InputModifier, LightSource, LoadingState, MainCamera, Material, MaterialTransparencyMode, MeshRenderer, PlayerIdentityData,
+  AssetLoad, AssetLoadLoadingState, AudioSource, AvatarBase, AvatarEquippedData, AvatarShape, ColliderLayer, EasingFunction, engine, Entity, GltfContainer, GltfContainerLoadingState,
+  InputModifier, LightSource, LoadingState, MainCamera, Material, MaterialTransparencyMode, MeshRenderer, PBAvatarShape, PlayerIdentityData,
   Transform, Tween, VirtualCamera
 } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { getSceneInformation } from '~system/Runtime'
 import { npcAvatarId } from '@shared/stand-in'
 import { CENTRE_X, CENTRE_Z, CIRCLE_RADIUS_M, FIGHT_FLOOR_Y, SPAWN } from './layout'
-import { setNightDriveAudio } from './fight-night-sound'
+import { LANDLORD_LEVELS } from '@shared/pit-boss'
+import { musicSwitchOn, setNightDriveAudio, soundEnabled } from './fight-night-sound'
+import { createNpcAvatar, hideNpcAvatar, npcAvatarReady, showNpcAvatar, stageNpcAvatar } from './npc-avatar'
+import { hideOwnBody } from './own-body'
 
 const ROAD_X = 17
 const ROAD_Y = 8
@@ -57,7 +60,7 @@ const clamp = (value: number) => Math.max(0, Math.min(1, value))
 const ease = (value: number) => { const t = clamp(value); return t * t * (3 - 2 * t) }
 const point = (x: number, y: number, z: number) => Vector3.create(x, y, z)
 const yaw = (angle: number) => Quaternion.fromEulerDegrees(0, angle, 0)
-const driverSeat = point(DRIVER_X, DRIVER_Y, SEAT_Z)
+const driverSeat = point(ROAD_X + DRIVER_X, ROAD_Y + DRIVER_Y, TRUCK_Z + SEAT_Z)
 const arenaEntry = point(SPAWN.x + .95, FIGHT_FLOOR_Y, SPAWN.z + 2.35)
 const ringside = point(SPAWN.x + 2.9, FIGHT_FLOOR_Y, CENTRE_Z - CIRCLE_RADIUS_M - 1.8)
 const driverExit = point(ROAD_X - 1.69, ROAD_Y, TRUCK_Z - .43)
@@ -97,6 +100,7 @@ type NightDrive = {
   seatRetried: boolean
 }
 let active: NightDrive | undefined
+let earlyDriver: { friend: Entity; seatLoad: Entity } | undefined
 let ringsidePresence: { friend: Entity; light: Entity } | undefined
 let autoEntry = true
 const emotes = new Map<string, string>()
@@ -200,27 +204,67 @@ function holdDriverSeat(drive: NightDrive, now: number): boolean {
   if (Vector3.distance(transform.position, driverSeat) > .02) transform.position = driverSeat
   if (drive.time > 0) return true
   if (waited >= MAX_SEAT_WAIT_MS) return true
-  return drive.seatRetried && now - drive.seatCueAt >= SEAT_SETTLE_MS && (
+  return drive.seatRetried && now - drive.seatCueAt >= SEAT_SETTLE_MS && npcAvatarReady(stage.friend, now) && (
     GltfContainerLoadingState.getOrNull(stage.hull)?.currentState === LoadingState.FINISHED ||
     waited >= MAX_HULL_WAIT_MS
   )
 }
 
-function dressFriend(entity: Entity, id: string): void {
-  AvatarShape.create(entity, {
+function friendShape(id: string) {
+  return {
     id: npcAvatarId(id), name: '', bodyShape: BASE + 'BaseMale', wearables: friendWearables,
     skinColor: Color3.create(.58, .36, .28), hairColor: Color3.create(.07, .044, .035), emotes: [...emotes.values()]
-  })
+  }
+}
+
+function dressFriend(entity: Entity, id: string): void {
+  createNpcAvatar(entity, friendShape(id))
+}
+
+function prepareDriver(): void {
+  if (earlyDriver) return
+  const friend = engine.addEntity()
+  Transform.create(friend, { position: driverSeat })
+  dressFriend(friend, 'fight-night-driver')
+  pinDriver(friend)
+  const seatLoad = engine.addEntity()
+  Transform.create(seatLoad, { position: Vector3.Zero() })
+  AssetLoad.create(seatLoad, { assets: [SIT, WALK] })
+  earlyDriver = { friend, seatLoad }
+}
+
+function dropEarlyDriver(): void {
+  if (!earlyDriver) return
+  engine.removeEntity(earlyDriver.friend)
+  engine.removeEntity(earlyDriver.seatLoad)
+  earlyDriver = undefined
+}
+
+function stageFriend(stage: Stage, id: string, position: Vector3, heading: number): void {
+  if (stage.staged.has(id)) return
+  const entity = engine.addEntity()
+  stageNpcAvatar(entity, position, yaw(heading), friendShape(id))
+  stage.staged.set(id, entity)
 }
 
 function replaceFriend(stage: Stage, id: string, position: Vector3, heading: number): void {
   engine.removeEntity(stage.friend)
+  const staged = stage.staged.get(id)
+  stage.staged.delete(id)
+  if (staged !== undefined && Vector3.distance(Transform.get(staged).position, position) < .01) {
+    stage.friend = staged
+    Transform.getMutable(staged).rotation = yaw(heading)
+    showNpcAvatar(staged)
+    return
+  }
+  if (staged !== undefined) engine.removeEntity(staged)
   stage.friend = engine.addEntity()
   Transform.create(stage.friend, { position, rotation: yaw(heading) })
   dressFriend(stage.friend, id)
 }
 
 export function nightDriveView() {
+  if (departure?.started) return departureView(departure)
   if (!active) return undefined
   const time = active.time
   const fadeIn = 1 - ease((time - .25) / .85)
@@ -228,7 +272,7 @@ export function nightDriveView() {
   const liftCut = time < CUT_AT ? ease((time - (CUT_AT - .5)) / .42) : time < CUT_TO + .7 ? 1 - ease((time - CUT_TO - .08) / .5) : 0
   return {
     fade: active.skip ? 1 : Math.max(fadeIn, cameraCut, liftCut), loading: time === 0 && !active.skip,
-    caption: subtitles.find(([from, to]) => time >= from && time < to)?.[2]
+    caption: subtitles.find(([from, to]) => time >= from && time < to)?.[2], outro: undefined
   }
 }
 
@@ -237,7 +281,7 @@ export function skipNightDrive(): void {
 }
 
 export function watchNightDrive(): boolean {
-  if (active || !Transform.getOrNull(engine.PlayerEntity) ||
+  if (active || departure || !Transform.getOrNull(engine.PlayerEntity) ||
       !PlayerIdentityData.getOrNull(engine.PlayerEntity)?.address ||
       MainCamera.getOrNull(engine.CameraEntity)?.virtualCameraEntity || InputModifier.has(engine.PlayerEntity)) return false
   if (ringsidePresence) {
@@ -246,6 +290,8 @@ export function watchNightDrive(): boolean {
     ringsidePresence = undefined
   }
   const stage = createStage()
+  stageFriend(stage, 'fight-night-friend-walk', liftFriend, -23)
+  stageFriend(stage, 'fight-night-friend-arena', arenaEntry, 12)
   const now = Date.now()
   active = { stage, time: 0, skip: false, seatCreatedAt: now, seatCueAt: now, seatRetried: false }
   autoEntry = false
@@ -417,6 +463,8 @@ function createStage() {
 
   const truck = entity(point(ROAD_X, ROAD_Y, TRUCK_Z))
   const hull = model('worldtrack-truck', Vector3.Zero(), truck)
+  for (const x of [-1.12, 1.12]) box(point(x, 1.02, -2.53), point(.26, .13, .03), Color4.create(1, .08, .05, 1), true, truck)
+  lamp(point(0, 1.0, -2.9), Color3.create(1, .1, .06), 650, 4.5, truck)
   const wheels = [-1, 1].flatMap(side => [1.5, -1.5].map(z => ({
     id: model('worldtrack-truck-wheel', point(side * 1.08, .56, z), truck, yaw(side < 0 ? 180 : 0)), side
   })))
@@ -440,18 +488,16 @@ function createStage() {
 
   const camera = entity(point(ROAD_X + PASSENGER_X, ROAD_Y + EYE_Y, PASSENGER_Z))
   VirtualCamera.create(camera, { fov: 78, defaultTransition: { transitionMode: VirtualCamera.Transition.Time(0) } })
-  const friend = engine.addEntity()
-  Transform.create(friend, { position: driverSeat, parent: truck })
-  dressFriend(friend, 'fight-night-driver')
-  pinDriver(friend)
-  const seatLoad = entity(Vector3.Zero())
-  AssetLoad.create(seatLoad, { assets: [SIT, WALK] })
+  prepareDriver()
+  const { friend, seatLoad } = earlyDriver!
+  earlyDriver = undefined
+  entities.push(seatLoad)
   const motor = entity(Vector3.Zero())
   const voice = entity(Vector3.Zero())
   AssetLoad.create(voice, { assets: [VOICE_FILE, truckMotor, doorOpen, doorShut, liftGate, liftHum, liftOpen, ...pavementSteps].map(file => SOUND + file) })
   const doors = [entity(Vector3.Zero()), entity(Vector3.Zero())]
   const steps = [entity(Vector3.Zero()), entity(Vector3.Zero())]
-  return { entities, hull, wheels, roadPool, cabSweep, seatLoad, liftDots, liftLit: { count: 0 }, roadMarks, streetLamps, roadsideEntrance, liftGates, shaftBands,
+  return { entities, staged: new Map<string, Entity>(), truck, hull, wheels, roadPool, cabSweep, seatLoad, liftDots, liftLit: { count: 0 }, roadMarks, streetLamps, roadsideEntrance, liftGates, shaftBands,
     camera, friend, motor, voice, doors, steps, ringsideLight, entranceLight }
 }
 
@@ -608,12 +654,376 @@ function animate(stage: Stage, time: number, previous: number): void {
     -4 * (1 - stepOut) + 30 * Math.sin(Math.PI * stepOut) - 21 * ease((time - 18.3) / .49) * (1 - ease((time - 19.25) / 1.1)), 0)
 }
 
+const SPRINT = 'emotes/fn_sprint_emote.glb'
+export const DRIVE_SONG = 'sounds/pit/drive-away-song.mp3'
+export const DRIVE_SONG_MS = 62_000
+export const DRIVE_AWAY_ARENA_MS = 4_500
+const takeoffSound = 'truck-takeoff.mp3'
+const doorsSound = 'truck-doors.mp3'
+const OUT_RUN_AT = .35
+const OUT_ARENA_END = 3.4
+const OUT_LIFT_STOP = 6.4
+const OUT_LIFT_RUN = 6.75
+const OUT_LIFT_END = 7.9
+const OUT_STREET_RUN = 8.2
+const OUT_STREET_END = 11.4
+const OUT_TAKEOFF = 12.3
+const OUT_END = OUT_TAKEOFF + DRIVE_SONG_MS / 1000
+const OUT_FADE_S = 2.2
+const OUT_TITLE_AT = 6.5
+const OUT_SUB_AT = 8.6
+const RUN_SPEED = 5.2
+const HIDE_ME = 'drive-away'
+const DEPARTURE_PRIORITY = 1
+const OUTRO_FOV = 62
+
+type Leg = { at: number; from: Vector3; to: Vector3; ms: number }
+type Run = { key: string; legs: Leg[]; endAt: number; vanish: boolean }
+type Departure = {
+  stage: Stage
+  time: number
+  level: number
+  cast: Map<string, Entity>
+  runs: Run[]
+  song: Entity
+  crowd: Entity
+  started: boolean
+  skipTo: number
+  choice: 'fight' | 'pit' | null
+}
+let departure: Departure | undefined
+let fightAfterDeparture = false
+
+const arenaHeroStart = point(CENTRE_X - .55, FIGHT_FLOOR_Y, CENTRE_Z - 3.9)
+const arenaFriendStart = point(CENTRE_X + .75, FIGHT_FLOOR_Y, CENTRE_Z - 4.3)
+const arenaEye = point(CENTRE_X + .3, FIGHT_FLOOR_Y + 1.2, SPAWN.z + .45)
+const liftHero = point(DOOR_X - .45, HALL_FLOOR_Y, DOOR_Z + 7.15)
+const liftMate = point(DOOR_X + .5, HALL_FLOOR_Y, DOOR_Z + 7.4)
+const liftEye = point(DOOR_X - .05, HALL_FLOOR_Y + 1.5, DOOR_Z + 3.6)
+const streetHero = point(DOOR_X - .35, HALL_FLOOR_Y, DOOR_Z + .95)
+const streetMate = point(DOOR_X + .3, HALL_FLOOR_Y, DOOR_Z + 1.3)
+const passengerDoor = point(ROAD_X + 1.6, ROAD_Y, TRUCK_Z - .1)
+const truckCorner = point(ROAD_X - 1.75, ROAD_Y, TRUCK_Z + 3.4)
+const chaseEye = point(ROAD_X + .9, ROAD_Y + .8, TRUCK_Z - 6.4)
+const craneEye = point(ROAD_X + 7, FIGHT_FLOOR_Y + 4, TRUCK_Z + 2)
+const islandLook = point(CENTRE_X - 4, FIGHT_FLOOR_Y + 1, CENTRE_Z)
+
+function aim(eye: Vector3, target: Vector3): Quaternion {
+  const dx = target.x - eye.x
+  const dy = target.y - eye.y
+  const dz = target.z - eye.z
+  return Quaternion.fromEulerDegrees(-Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI, Math.atan2(dx, dz) * 180 / Math.PI, 0)
+}
+
+function heroShape(id: string) {
+  const base = AvatarBase.getOrNull(engine.PlayerEntity)
+  const worn = AvatarEquippedData.getOrNull(engine.PlayerEntity)?.wearableUrns ?? []
+  return {
+    id: npcAvatarId(id), name: '', bodyShape: base?.bodyShapeUrn || BASE + 'BaseMale',
+    skinColor: base?.skinColor, hairColor: base?.hairColor, eyeColor: base?.eyesColor,
+    wearables: worn.length ? [...worn] : [...friendWearables],
+    emotes: [...emotes.values()]
+  }
+}
+
+function planRun(key: string, from: Vector3, points: Vector3[], startAt: number, vanish: boolean, speed = RUN_SPEED): Run {
+  const legs: Leg[] = []
+  let at = startAt
+  let previous = from
+  for (const to of points) {
+    const ms = Math.max(120, Vector3.distance(previous, to) / speed * 1000)
+    legs.push({ at, from: previous, to, ms })
+    at += ms / 1000
+    previous = to
+  }
+  return { key, legs, endAt: at, vanish }
+}
+
+function stageCast(cast: Map<string, Entity>, key: string, shape: PBAvatarShape, position: Vector3, heading: number): void {
+  const entity = engine.addEntity()
+  stageNpcAvatar(entity, position, yaw(heading), shape)
+  cast.set(key, entity)
+}
+
+function dropCast(drive: Departure, key: string): void {
+  const entity = drive.cast.get(key)
+  if (entity === undefined) return
+  engine.removeEntity(entity)
+  drive.cast.delete(key)
+}
+
+export function prepareDriveAway(): void {
+  if (departure || active) return
+  const stage = createStage()
+  engine.removeEntity(stage.friend)
+  VirtualCamera.getMutable(stage.camera).fov = OUTRO_FOV
+  Transform.getMutable(stage.roadsideEntrance).position.z = 0
+  for (const mark of stage.roadMarks) moveRoadMark(mark, DRIVE_DISTANCE)
+  const lamps = stage.streetLamps.map(mark => moveRoadMark(mark, DRIVE_DISTANCE))
+  const nearest = lamps.reduce((best, mark) => Math.abs(mark - TRUCK_Z) < Math.abs(best - TRUCK_Z) ? mark : best)
+  Transform.getMutable(stage.roadPool).position.z = nearest
+  LightSource.getMutable(stage.roadPool).intensity = 3000 * ease(1 - Math.abs(nearest - TRUCK_Z) / 7.2)
+  for (const { id, side } of stage.liftGates) Transform.getMutable(id).position.x = DOOR_X + side * .57
+  const cast = new Map<string, Entity>()
+  stageCast(cast, 'arena-hero', heroShape('fight-night-hero-arena'), arenaHeroStart, 180)
+  stageCast(cast, 'arena-mate', friendShape('fight-night-friend-out-arena'), arenaFriendStart, 180)
+  stageCast(cast, 'lift-hero', heroShape('fight-night-hero-lift'), liftHero, 180)
+  stageCast(cast, 'lift-mate', friendShape('fight-night-friend-out-lift'), liftMate, 186)
+  stageCast(cast, 'street-hero', heroShape('fight-night-hero-street'), streetHero, 180)
+  stageCast(cast, 'street-mate', friendShape('fight-night-friend-out-street'), streetMate, 180)
+  const runs = [
+    planRun('arena-hero', arenaHeroStart, [point(CENTRE_X - 1.15, FIGHT_FLOOR_Y, SPAWN.z + 1.1)], OUT_RUN_AT, false),
+    planRun('arena-mate', arenaFriendStart, [point(CENTRE_X + 1.3, FIGHT_FLOOR_Y, SPAWN.z + 1.3)], OUT_RUN_AT + .12, false),
+    planRun('lift-hero', liftHero, [point(DOOR_X - .75, HALL_FLOOR_Y, DOOR_Z + 4.5)], OUT_LIFT_RUN, false, 3.4),
+    planRun('lift-mate', liftMate, [point(DOOR_X + .8, HALL_FLOOR_Y, DOOR_Z + 4.75)], OUT_LIFT_RUN + .1, false, 3.4),
+    planRun('street-hero', streetHero, [passengerDoor], OUT_STREET_RUN, true),
+    planRun('street-mate', streetMate, [truckCorner, driverExit], OUT_STREET_RUN + .08, true)
+  ]
+  const song = engine.addEntity()
+  const crowd = engine.addEntity()
+  stage.entities.push(song, crowd)
+  AssetLoad.create(song, { assets: [DRIVE_SONG, SOUND + takeoffSound, SOUND + doorsSound, 'sounds/pit/crowd-wild.mp3'] })
+  departure = { stage, time: 0, level: 1, cast, runs, song, crowd, started: false, skipTo: 0, choice: null }
+}
+
+export function startDriveAway(level: number): void {
+  if (active) return
+  if (!departure) prepareDriveAway()
+  if (!departure || departure.started) return
+  departure.started = true
+  departure.level = level
+  if (ringsidePresence) hideNpcAvatar(ringsidePresence.friend)
+  hideOwnBody(HIDE_ME, true)
+  holdDepartureView(departure)
+  console.log('[fight-night] drive away started')
+}
+
+export function driveAwayActive(): boolean {
+  return !!departure?.started
+}
+
+export function chooseAfterDriveAway(choice: 'fight' | 'pit'): void {
+  if (!departure?.started) return
+  if (departure.time < OUT_STREET_END) {
+    if (choice === 'fight') departure.skipTo = OUT_STREET_END
+    return
+  }
+  departure.choice = choice
+}
+
+export function consumeDriveAwayFight(): boolean {
+  const wanted = fightAfterDeparture
+  fightAfterDeparture = false
+  return wanted
+}
+
+function holdDepartureView(drive: Departure): void {
+  if (MainCamera.getOrNull(engine.CameraEntity)?.virtualCameraEntity !== drive.stage.camera) {
+    MainCamera.createOrReplace(engine.CameraEntity, { virtualCameraEntity: drive.stage.camera })
+  }
+  if (!InputModifier.has(engine.PlayerEntity)) {
+    InputModifier.create(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableAll: true }) })
+  }
+}
+
+function finishDriveAway(drive: Departure): void {
+  if (MainCamera.getOrNull(engine.CameraEntity)?.virtualCameraEntity === drive.stage.camera) {
+    MainCamera.getMutable(engine.CameraEntity).virtualCameraEntity = undefined
+  }
+  InputModifier.deleteFrom(engine.PlayerEntity)
+  hideOwnBody(HIDE_ME, false)
+  if (ringsidePresence) showNpcAvatar(ringsidePresence.friend)
+  for (const entity of drive.cast.values()) engine.removeEntity(entity)
+  for (const entity of drive.stage.staged.values()) engine.removeEntity(entity)
+  for (const entity of drive.stage.entities.slice().reverse()) engine.removeEntity(entity)
+  setNightDriveAudio(false)
+  fightAfterDeparture = drive.choice === 'fight'
+  departure = undefined
+  console.log('[fight-night] drive away returned control')
+}
+
+function playPit(entity: Entity, url: string, volume: number, loop = false): void {
+  AudioSource.createOrReplace(entity, { audioClipUrl: url, playing: true, loop, volume, global: true, currentTime: 0 })
+}
+
+function truckTravel(since: number): number {
+  if (since <= 0) return 0
+  if (since < 2) return 3.25 * since * since
+  return 13 + 13 * (since - 2) + 1.1 * (since - 2) * (since - 2)
+}
+
+function animateDeparture(drive: Departure, time: number, previous: number): void {
+  const { stage } = drive
+  const crossed = (at: number) => previous < at && time >= at
+  const eye = Transform.getMutable(stage.camera)
+
+  for (const run of drive.runs) {
+    const entity = drive.cast.get(run.key)
+    if (entity === undefined) continue
+    run.legs.forEach((leg, index) => {
+      if (!crossed(leg.at)) return
+      Tween.setMove(entity, leg.from, leg.to, leg.ms, EasingFunction.EF_LINEAR)
+      Transform.getMutable(entity).rotation = yaw(Math.atan2(leg.to.x - leg.from.x, leg.to.z - leg.from.z) * 180 / Math.PI)
+      if (index === 0) playEmote(entity, SPRINT)
+    })
+    if (run.vanish && crossed(run.endAt)) {
+      dropCast(drive, run.key)
+      play(stage.doors[run.key === 'street-hero' ? 0 : 1], doorsSound, .5)
+    }
+  }
+
+  if (time < OUT_ARENA_END) {
+    if (previous === 0) {
+      showNpcAvatar(drive.cast.get('arena-hero')!)
+      showNpcAvatar(drive.cast.get('arena-mate')!)
+      if (soundEnabled('crowd')) playPit(drive.crowd, 'sounds/pit/crowd-wild.mp3', .7)
+    }
+    const drift = ease(time / OUT_ARENA_END)
+    eye.position = point(arenaEye.x, arenaEye.y - .08 * drift, arenaEye.z - .35 * drift)
+    eye.rotation = aim(eye.position, point(CENTRE_X - .1, FIGHT_FLOOR_Y + 1.15 - .25 * drift, CENTRE_Z - 2.5))
+    return
+  }
+
+  if (time < OUT_LIFT_END) {
+    if (crossed(OUT_ARENA_END)) {
+      dropCast(drive, 'arena-hero')
+      dropCast(drive, 'arena-mate')
+      const crowd = AudioSource.getMutableOrNull(drive.crowd)
+      if (crowd) crowd.playing = false
+      setNightDriveAudio(true)
+      showNpcAvatar(drive.cast.get('lift-hero')!)
+      showNpcAvatar(drive.cast.get('lift-mate')!)
+      playEmote(drive.cast.get('lift-hero')!, 'emotes/tired_hunched_emote.glb')
+      playEmote(drive.cast.get('lift-mate')!, 'idle')
+      play(stage.doors[0], liftHum, .4)
+    }
+    if (crossed(OUT_LIFT_STOP)) play(stage.doors[1], liftGate, .42)
+    const ride = Math.min(time, OUT_LIFT_STOP) - OUT_ARENA_END
+    const travel = 3.1 * ride
+    const cycle = SHAFT_BAND_SPACING * stage.shaftBands.length
+    for (const { id, y } of stage.shaftBands) {
+      Transform.getMutable(id).position.y = ROAD_Y - .08 + ((y + travel) % cycle + cycle) % cycle
+    }
+    const lit = time < OUT_LIFT_STOP ? Math.max(1, 3 - Math.floor(ride / .95)) : 1
+    if (lit !== stage.liftLit.count) {
+      stage.liftLit.count = lit
+      stage.liftDots.forEach((dot, index) => Material.setBasicMaterial(dot, { diffuseColor: index < lit ? LIFT_DOT_ON : LIFT_DOT_OFF }))
+    }
+    const settle = Math.max(0, time - OUT_LIFT_STOP)
+    const jolt = time < OUT_LIFT_STOP ? .005 * Math.sin(ride * 41) : -.03 * Math.sin(settle * 18) * Math.exp(-settle * 5)
+    eye.position = point(liftEye.x, liftEye.y + jolt, liftEye.z)
+    eye.rotation = aim(eye.position, point(DOOR_X + .02, HALL_FLOOR_Y + 1.15, DOOR_Z + 7.4))
+    return
+  }
+
+  if (time < OUT_STREET_END) {
+    if (crossed(OUT_LIFT_END)) {
+      dropCast(drive, 'lift-hero')
+      dropCast(drive, 'lift-mate')
+      showNpcAvatar(drive.cast.get('street-hero')!)
+      showNpcAvatar(drive.cast.get('street-mate')!)
+    }
+    const stepNow = Math.floor((time - OUT_STREET_RUN) / .17)
+    const stepBefore = Math.floor((previous - OUT_STREET_RUN) / .17)
+    if (time >= OUT_STREET_RUN && time < OUT_STREET_RUN + 2.3 && stepNow > stepBefore) {
+      play(stage.steps[stepNow % 2], pavementSteps[stepNow % 2], .3)
+    }
+    if (crossed(OUT_STREET_RUN + 2.2)) play(stage.motor, truckMotor, .26, true)
+    const push = ease((time - OUT_LIFT_END) / (OUT_STREET_END - OUT_LIFT_END))
+    eye.position = point(ROAD_X + 5.4 - .7 * push, ROAD_Y + 1.7, TRUCK_Z - 5.8 + 1.1 * push)
+    eye.rotation = aim(eye.position, point(ROAD_X + 1.1, ROAD_Y + 1.05, TRUCK_Z + 5.2))
+    return
+  }
+
+  if (crossed(OUT_STREET_END)) {
+    dropCast(drive, 'street-hero')
+    dropCast(drive, 'street-mate')
+    if (!AudioSource.getOrNull(stage.motor)?.playing) play(stage.motor, truckMotor, .26, true)
+  }
+  const since = time - OUT_TAKEOFF
+  if (crossed(OUT_TAKEOFF)) {
+    play(stage.voice, takeoffSound, .95)
+    if (musicSwitchOn()) playPit(drive.song, DRIVE_SONG, .9)
+  }
+  const motor = AudioSource.getMutableOrNull(stage.motor)
+  if (motor?.playing) {
+    motor.pitch = .9 + .5 * ease(since / 1.2)
+    motor.volume = .26 * (1 - ease((since - .6) / 1.4))
+    if (since > 2.2) motor.playing = false
+  }
+  const travel = truckTravel(since)
+  if (travel < 95) {
+    const truck = Transform.getMutable(stage.truck)
+    truck.position.z = TRUCK_Z + travel
+    const lift = since > 0 ? -3.2 * Math.exp(-since * 1.6) * Math.min(1, since * 9) : 0
+    truck.rotation = Quaternion.fromEulerDegrees(lift, 0, 0)
+    for (const { id, side } of stage.wheels) {
+      const roll = Quaternion.fromEulerDegrees(travel / .56 * (180 / Math.PI) * side, 0, 0)
+      Transform.getMutable(id).rotation = Quaternion.multiply(yaw(side < 0 ? 180 : 0), roll)
+    }
+  }
+  const look = ease(since / 3)
+  const crane = ease((since - 5) / 16)
+  const roadAhead = point(ROAD_X + .2 - .2 * look, ROAD_Y + 1.25 + .35 * look, TRUCK_Z + 8 + 55 * look)
+  const shake = since > 0 && since < 1.6 ? .02 * Math.sin(since * 60) * (1 - since / 1.6) : 0
+  eye.position = Vector3.lerp(chaseEye, craneEye, crane)
+  eye.position.y += shake
+  eye.rotation = aim(eye.position, Vector3.lerp(roadAhead, islandLook, crane))
+}
+
+function departureView(drive: Departure) {
+  const time = drive.time
+  const opening = 1 - ease(time / .5)
+  const cut = (at: number) => time < at ? ease((time - (at - .4)) / .4) : 1 - ease((time - at - .05) / .45)
+  const closing = ease((time - OUT_END) / OUT_FADE_S)
+  const since = time - OUT_TAKEOFF
+  const next = Math.min(LANDLORD_LEVELS, drive.level + 1)
+  return {
+    fade: Math.max(opening, cut(OUT_ARENA_END), cut(OUT_LIFT_END), closing), loading: false, caption: undefined,
+    outro: {
+      choices: time >= OUT_STREET_END,
+      title: `LEVEL ${drive.level} BEATEN`,
+      titleAlpha: clamp((since - OUT_TITLE_AT) / .8) * (1 - closing),
+      sub: 'THE LANDLORD WANTS HIS BLOCK BACK',
+      subAlpha: clamp((since - OUT_SUB_AT) / .8) * (1 - closing),
+      next: drive.level >= LANDLORD_LEVELS ? 'FIGHT AGAIN' : `FIGHT LEVEL ${next}`
+    }
+  }
+}
+
+function tickDeparture(dt: number): void {
+  const drive = departure
+  if (!drive?.started) return
+  if (drive.choice || drive.time >= OUT_END + OUT_FADE_S) {
+    finishDriveAway(drive)
+    return
+  }
+  holdDepartureView(drive)
+  if (drive.skipTo > drive.time) {
+    for (const key of [...drive.cast.keys()]) dropCast(drive, key)
+    const crowd = AudioSource.getMutableOrNull(drive.crowd)
+    if (crowd) crowd.playing = false
+    const hum = AudioSource.getMutableOrNull(drive.stage.doors[0])
+    if (hum) hum.playing = false
+    setNightDriveAudio(true)
+    const from = drive.skipTo - .001
+    drive.time = from
+    drive.skipTo = 0
+    animateDeparture(drive, from + .002, from)
+    drive.time = from + .002
+    return
+  }
+  const previous = drive.time
+  drive.time += dt
+  animateDeparture(drive, drive.time, previous)
+}
+
 async function loadNightDriveEmotes(): Promise<void> {
   try {
     const { content } = await getSceneInformation({})
     for (const file of content) {
       const path = file.file.toLowerCase()
-      if (path === SIT || path === WALK) emotes.set(path, `urn:decentraland:off-chain:scene-emote:${file.hash}-true`)
+      if (path === SIT || path === WALK || path === SPRINT) emotes.set(path, `urn:decentraland:off-chain:scene-emote:${file.hash}-true`)
     }
     if (active && active.time === 0 && !active.seatRetried) {
       AvatarShape.getMutable(active.stage.friend).emotes = [...emotes.values()]
@@ -625,11 +1035,16 @@ async function loadNightDriveEmotes(): Promise<void> {
 
 export function startNightDrive(): void {
   void loadNightDriveEmotes()
+  prepareDriver()
+  engine.addSystem(tickDeparture, DEPARTURE_PRIORITY)
 
   let arrivalSeconds = 0
   engine.addSystem(dt => {
     if (!active) {
-      if (!autoEntry) return
+      if (!autoEntry) {
+        dropEarlyDriver()
+        return
+      }
       const player = Transform.getOrNull(engine.PlayerEntity)?.position
       if (!player || !PlayerIdentityData.getOrNull(engine.PlayerEntity)?.address) return
       arrivalSeconds += dt
@@ -654,6 +1069,8 @@ export function startNightDrive(): void {
       }
       LightSource.getMutable(stage.ringsideLight).active = true
       ringsidePresence = { friend: stage.friend, light: stage.ringsideLight }
+      for (const staged of stage.staged.values()) engine.removeEntity(staged)
+      stage.staged.clear()
       for (const entity of stage.entities.slice().reverse()) {
         if (entity !== stage.ringsideLight) engine.removeEntity(entity)
       }

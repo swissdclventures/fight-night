@@ -215,12 +215,13 @@ let barrels = 0
 const crackles: Entity[] = []
 const PHONE_NIGHT_TIME_S = 81_000
 const PHONE_FIRE_VOLUME = .3
+const FIRE_VOLUME = .8
 
 function barrel(dx: number, dz: number): void {
   const crackle = engine.addEntity()
   Transform.create(crackle, { position: at(dx, DECK_Y + 1, dz) })
   AudioSource.create(crackle, {
-    audioClipUrl: 'sounds/pit/barrel-fire.mp3', playing: true, loop: true, global: false, volume: 1,
+    audioClipUrl: 'sounds/pit/barrel-fire.mp3', playing: true, loop: true, global: false, volume: FIRE_VOLUME,
     currentTime: barrels++ * 2.1
   })
   crackles.push(crackle)

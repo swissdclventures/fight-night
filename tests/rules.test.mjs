@@ -1096,3 +1096,9 @@ test('on a phone LEAVE FIGHT sits in the bottom right corner, away from the punc
   const ui = readFileSync(join(root, 'src/plugins/scrap-fight-ui.tsx'), 'utf8')
   assert.ok(ui.includes('position: touch ? { bottom: 16, right: 16 } : { bottom: 26, right: 26 }'))
 })
+
+test('solo play hides every other player from their first frame: only you and the scene characters are listed as visible', () => {
+  const body = readFileSync(join(root, 'src/own-body.ts'), 'utf8')
+  assert.ok(body.includes('const plan = hideOthers ? { hideAll: false, hidden: [], excludeIds: soloExcludeIds() }'))
+  assert.ok(body.includes('if (raw && selfOwners.size === 0) {'), 'during your own fight your own body is hidden too')
+})

@@ -72,8 +72,18 @@ function knownPlayers(): string[] {
   return ids
 }
 
+function soloExcludeIds(): string[] {
+  const raw = PlayerIdentityData.getOrNull(engine.PlayerEntity)?.address?.trim() ?? ''
+  const ids = new Set<string>()
+  if (raw && selfOwners.size === 0) {
+    ids.add(raw)
+    ids.add(raw.toLowerCase())
+  }
+  return [...ids]
+}
+
 function refreshAvatarHide(): void {
-  const plan = avatarHidePlan(requests(), knownPlayers())
+  const plan = hideOthers ? { hideAll: false, hidden: [], excludeIds: soloExcludeIds() } : avatarHidePlan(requests(), knownPlayers())
   if (!plan) {
     if (box !== null) {
       engine.removeEntity(box)
@@ -91,7 +101,7 @@ function refreshAvatarHide(): void {
     }
   }
   const excludeIds = [...visible].sort()
-  const here = [...new Set(knownPlayers().map(normalizePlayerId))].sort().join(',')
+  const here = hideOthers ? '' : [...new Set(knownPlayers().map(normalizePlayerId))].sort().join(',')
   const key = `${hideOthers ? 'solo' : 'shared'}|${shape.centre.x},${shape.centre.z},${shape.size.x},${shape.size.z}|${excludeIds.join(',')}|${here}`
   if (box !== null && key === boxKey) return
   boxKey = key

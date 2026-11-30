@@ -559,12 +559,13 @@ test('he takes a jab, a cross, a kick and a countered heavy in four different wa
   for (const clip of ['guard_slip_left', 'idle_hurt', 'dizzy']) assert.ok(reaction.includes(clip), clip)
 })
 
-test('stepping back never turns the camera away; looking around is asked for', () => {
+test('stepping back never turns the camera away, and there is no look-around control', () => {
   const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
   const tick = fight.slice(fight.indexOf('function tickBreakaway('), fight.indexOf('export function scrapBossPhase('))
   assert.ok(!/IA_BACKWARD|retreatMovingUntil/.test(tick), 'no break-away from walking backward')
   assert.match(tick, /BREAKAWAY_GAP_M/)
-  assert.match(fight, /IA_ACTION_5, PointerEventType\.PET_DOWN\)\) scrapUiBreakaway\(\)/)
+  assert.ok(!/IA_ACTION_5, PointerEventType\.PET_DOWN\)\) scrapUiBreakaway\(\)/.test(fight), 'no look-around key')
+  assert.ok(!readFileSync(join(root, 'src/plugins/scrap-fight-ui.tsx'), 'utf8').includes('LOOK AROUND'), 'no look-around button')
   assert.match(fight, /cameraTarget: Vector3\.create\(him\.x/)
 })
 
@@ -942,7 +943,7 @@ test('the queue lives on the data server: one fighter, the rest wait, and a sile
   const client = readFileSync(join(root, 'src/queue.ts'), 'utf8')
   const path = fn.match(/const FUNCTION_PATH = '([^']+)'/)[1]
   assert.ok(client.includes(`const SERVER = 'https://data.swissverse.org${path}'`), 'the game calls the path the server signs')
-  assert.ok(client.includes('pollServer(now)') && client.includes('if (serverLive(now)) {'), 'the server queue comes first')
+  assert.ok(client.includes('pollServer(now)') && client.includes('if (serverMode(now)) {'), 'the server queue comes first')
   assert.ok(client.includes('if (host === local && isQueueReady() && state.active'), 'peer-to-peer stays as the fallback')
 })
 
@@ -1021,4 +1022,11 @@ test('relay writes stay cheap for the shared data server: no signature, a few a 
   const write = fn.slice(fn.indexOf('async function relayWrite'), fn.indexOf('async function relayRead'))
   assert.ok(!write.includes('signedPlayer('), 'the server does not verify signatures on relay writes')
   assert.match(readFileSync(join(root, 'shared/avatar-hide-rules.ts'), 'utf8'), /AVATAR_HIDE_REASSERT_S = 5\b/)
+})
+
+test('once the server has answered, a client never falls back to its own peer-to-peer queue', () => {
+  const client = readFileSync(join(root, 'src/queue.ts'), 'utf8')
+  assert.ok(client.includes('return serverOkAt > 0 || !joinedAt || now - joinedAt < P2P_AFTER_MS'))
+  assert.ok(client.includes('if (serverMode(now)) return !!local && serverFresh(now)'), 'a quiet server pauses the queue instead of splitting it')
+  assert.ok(room.QUEUE_PEER_MS >= 20_000, 'a slow phone keeps its place')
 })

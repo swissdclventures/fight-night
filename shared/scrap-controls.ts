@@ -26,7 +26,6 @@ export const SCRAP_ARROW_CLUSTER = {
 
 export const SCRAP_LEAVE_KEY = "4";
 export const SCRAP_DRINK_KEY = "CTRL";
-export const SCRAP_BREAKAWAY_HINT: ScrapControlHint = { caps: ["3"], label: "LOOK AROUND" };
 
 export const SCRAP_COMBO_NAME_MS = 900;
 

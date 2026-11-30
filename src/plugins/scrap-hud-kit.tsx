@@ -12,7 +12,7 @@ import {
   scrapBarValueText,
   type ScrapBarFamily,
 } from '@shared/scrap-bar'
-import { SCRAP_ARROW_CLUSTER, SCRAP_BREAKAWAY_HINT, SCRAP_CONTROL_HINTS } from '@shared/scrap-controls'
+import { SCRAP_ARROW_CLUSTER, SCRAP_CONTROL_HINTS } from '@shared/scrap-controls'
 
 const FRAME_COLOR = Color4.create(0.06, 0.01, 0.01, 0.92)
 const TRACK_COLOR = Color4.create(1, 1, 1, 0.08)
@@ -278,7 +278,7 @@ export function arrowCluster(alpha = 1) {
 export function controlLegend(alpha: number, boss = false) {
   if (alpha <= 0.02) return null
   const textColor = Color4.create(0.96, 0.93, 0.86, alpha)
-  const hints = boss ? [...SCRAP_CONTROL_HINTS, SCRAP_BREAKAWAY_HINT] : SCRAP_CONTROL_HINTS
+  const hints = SCRAP_CONTROL_HINTS
   return (
     <UiEntity
       key="scrap-legend"

@@ -115,7 +115,7 @@ function removeUnavailable(state, available, now) {
   return waiting.length < state.waiting.length || turn !== state.active ? { ...state, waiting, active: turn, revision: state.revision + 1 } : state;
 }
 
-var QUEUE_PEER_MS = 9e3;
+var QUEUE_PEER_MS = 2e4;
 var QUEUE_PRESENCE_WRITE_MS = 2e3;
 var QUEUE_ROOM_MAX_PEERS = 64;
 function emptyQueueRoom() {

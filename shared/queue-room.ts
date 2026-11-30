@@ -1,6 +1,6 @@
 import { applyQueueAction, emptyQueue, MAX_WAITING, removeUnavailable, type PitQueue, type QueueAction } from './pit-queue'
 
-export const QUEUE_PEER_MS = 9_000
+export const QUEUE_PEER_MS = 20_000
 export const QUEUE_PRESENCE_WRITE_MS = 2_000
 export const QUEUE_ROOM_MAX_PEERS = 64
 

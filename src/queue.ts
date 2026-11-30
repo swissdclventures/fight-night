@@ -33,7 +33,13 @@ let serverOkAt = 0
 let serverBusy = false
 let serverNextAt = 0
 
-function serverLive(now: number): boolean {
+const P2P_AFTER_MS = 20_000
+
+function serverMode(now: number): boolean {
+  return serverOkAt > 0 || !joinedAt || now - joinedAt < P2P_AFTER_MS
+}
+
+function serverFresh(now: number): boolean {
   return serverOkAt > 0 && now - serverOkAt < SERVER_STALE_MS
 }
 
@@ -96,7 +102,7 @@ function transition(next: PitQueue): void {
 }
 
 function send(action: QueueAction): void {
-  if (serverLive(Date.now())) {
+  if (serverMode(Date.now())) {
     serverNextAt = 0
     return
   }
@@ -137,7 +143,7 @@ function tick(): void {
     readyAt = Math.max(readyAt, now + SETTLE_MS)
   }
   pollServer(now)
-  if (serverLive(now)) {
+  if (serverMode(now)) {
     if (pending && (now >= pendingUntil || isAcknowledged(pending))) pending = null
     if (now >= nextHeartbeat) {
       nextHeartbeat = now + HEARTBEAT_MS
@@ -170,7 +176,7 @@ export function startQueue(): void {
     peers.set(normalize(sender), { name: cleanName(value.name), seenAt: Date.now(), joinedAt: value.joinedAt })
   })
   bus.on(ACTION, (value, sender) => {
-    if (serverLive(Date.now()) || host !== local || !isQueueReady() || !value || typeof value !== 'object' || !isId(sender)) return
+    if (serverMode(Date.now()) || host !== local || !isQueueReady() || !value || typeof value !== 'object' || !isId(sender)) return
     const id = normalize(sender)
     const peer = peers.get(id)
     const action = parseQueueAction(value)
@@ -178,7 +184,7 @@ export function startQueue(): void {
     transition(applyQueueAction(state, { id, name: peer.name }, action, Date.now()))
   })
   bus.on(STATE, (value: PitQueue, sender) => {
-    if (serverLive(Date.now()) || !isId(sender) || normalize(sender) !== host || host === local || !validQueue(value)) return
+    if (serverMode(Date.now()) || !isId(sender) || normalize(sender) !== host || host === local || !validQueue(value)) return
     if (stateHost === host && value.revision < state.revision) return
     state = value
     stateHost = host
@@ -187,12 +193,13 @@ export function startQueue(): void {
 }
 
 export function isQueueReady(): boolean {
-  if (serverLive(Date.now())) return !!local
+  const now = Date.now()
+  if (serverMode(now)) return !!local && serverFresh(now)
   return !!local && Date.now() >= readyAt && stateHost === host
 }
 
 export function queueOnServer(): boolean {
-  return serverLive(Date.now())
+  return serverMode(Date.now())
 }
 
 export function queueView(): PitQueue {

@@ -28,7 +28,6 @@ Punching at the wrong time gets you hit back and drains your stamina, so mashing
 | Uppercut: half again as strong as a punch, shortest reach, so step in | `Space` | **HEAVY** |
 | Kick: a third stronger than a punch, longest reach, needs a step of room | `E` | **KICK** |
 | On a downed Landlord: ground kicks after the first knockdown, the finisher after the second | `E` | **KICK** / **FINISH** |
-| Look around (block or punch to face him again) | `3`, or walk well away from him | tap **LOOK AROUND** |
 | Eat a burger or drink an energy drink in reach | tap `Ctrl` | tap **EAT BURGER** / **DRINK ENERGY** |
 | Leave the fight | `4` | **LEAVE FIGHT** |
 

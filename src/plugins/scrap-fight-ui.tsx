@@ -16,7 +16,6 @@ import {
   scrapLookAroundHint,
   scrapVictoryStats,
   scrapUiDodge,
-  scrapUiBreakaway,
   scrapUiGuard,
   scrapUiPunchStart,
   scrapUiQuit,
@@ -474,15 +473,6 @@ function touchPad(s: Hud) {
   return (
     <UiEntity key="scrap-touch" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 },
       width: '100%', height: '100%', pointerFilter: 'none' }}>
-      {s.bossFight ? (
-        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 160, right: 16 },
-          width: 132, height: 44, justifyContent: 'center', alignItems: 'center', pointerFilter: 'block' }}
-          uiBackground={buttonBg(s.breakaway)}
-          onMouseDown={scrapUiBreakaway}>
-          <Label value={s.breakaway ? 'FACE HIM' : 'LOOK AROUND'} fontSize={16} color={UI.text}
-            uiTransform={{ pointerFilter: 'none' }} />
-        </UiEntity>
-      ) : null}
       <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: '43%', left: 14 }, flexDirection: 'column',
         pointerFilter: 'none' }}>
         {SCRAP_DODGE_ENABLED ? touchButton('t-dodge', 'DODGE', narrow ? 76 : 100, scrapUiDodge) : null}

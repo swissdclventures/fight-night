@@ -1016,7 +1016,6 @@ function tickAttackInput(nowMs: number, introOwnsCam: boolean, sideInputEnabled:
     tickSideInput(nowMs, sideInputEnabled);
     if (press(InputAction.IA_PRIMARY, kickDown, kickKeyWasDown)) startAttack("front_kick", nowMs);
     if (press(InputAction.IA_JUMP, uppercutDown, uppercutKeyWasDown)) startAttack("uppercut", nowMs);
-    if (inputSystem.isTriggered(InputAction.IA_ACTION_5, PointerEventType.PET_DOWN)) scrapUiBreakaway();
   }
 
   pointerWasDown = pointerDown;

@@ -1,127 +1,135 @@
+import { AvatarModifierArea, AvatarModifierType, AvatarShape, engine, Entity, PlayerIdentityData, Transform } from '@dcl/sdk/ecs'
+import { getConnectedPlayers } from '~system/Players'
+import { getSceneInformation } from '~system/Runtime'
 import {
-  AvatarModifierArea,
-  AvatarModifierType,
-  AvatarShape,
-  engine,
-  Entity,
-  PlayerIdentityData,
-  Transform
-} from '@dcl/sdk/ecs'
-import { Vector3 } from '@dcl/sdk/math'
-import { CENTRE_X, CENTRE_Z, PLOT_M } from './layout'
+  AVATAR_HIDE_CONNECTED_POLL_S,
+  AVATAR_HIDE_REASSERT_S,
+  avatarHideBox,
+  avatarHidePlan,
+  normalizePlayerId,
+  sceneExtentFromMetadata,
+  type AvatarHideRequest,
+  type SceneExtent
+} from '@shared/avatar-hide-rules'
 
-const REFRESH_S = 1
-const AREA = Vector3.create(PLOT_M, 800, PLOT_M)
-
-const owners = new Set<string>()
-let box: Entity | null = null
-let otherBox: Entity | null = null
+const selfOwners = new Set<string>()
 let otherTarget = ''
-let otherKey = ''
-let excludedKey = ''
-let sinceS = 0
-let systemOn = false
-
-function everyoneElse(): string[] {
-  const me = PlayerIdentityData.getOrNull(engine.PlayerEntity)?.address?.toLowerCase() ?? ''
-  const ids = new Set<string>()
-  for (const [, identity] of engine.getEntitiesWith(PlayerIdentityData)) {
-    const id = identity.address?.toLowerCase()
-    if (id && id !== me) ids.add(id)
-  }
-  for (const [, avatar] of engine.getEntitiesWith(AvatarShape)) {
-    if (!avatar.id) continue
-    ids.add(avatar.id)
-    ids.add(avatar.id.toLowerCase())
-  }
-  return [...ids].sort()
-}
-
-function sync(): void {
-  if (owners.size === 0) {
-    if (box !== null) {
-      engine.removeEntity(box)
-      box = null
-      excludedKey = ''
-    }
-    return
-  }
-  const excludeIds = everyoneElse()
-  const key = excludeIds.join('|')
-  if (box !== null && key === excludedKey) return
-  if (box === null) {
-    box = engine.addEntity()
-    Transform.create(box, { position: Vector3.create(CENTRE_X, 0, CENTRE_Z) })
-  }
-  AvatarModifierArea.createOrReplace(box, {
-    area: AREA,
-    modifiers: [AvatarModifierType.AMT_HIDE_AVATARS],
-    excludeIds
-  })
-  excludedKey = key
-}
-
-function everyoneBut(target: string): string[] {
-  const ids = new Set<string>()
-  for (const [, identity] of engine.getEntitiesWith(PlayerIdentityData)) {
-    const id = identity.address?.toLowerCase()
-    if (id && id !== target) ids.add(id)
-  }
-  for (const [, avatar] of engine.getEntitiesWith(AvatarShape)) {
-    if (!avatar.id) continue
-    ids.add(avatar.id)
-    ids.add(avatar.id.toLowerCase())
-  }
-  return [...ids].sort()
-}
-
-function syncOther(): void {
-  if (!otherTarget) {
-    if (otherBox !== null) {
-      engine.removeEntity(otherBox)
-      otherBox = null
-      otherKey = ''
-    }
-    return
-  }
-  const excludeIds = everyoneBut(otherTarget)
-  const key = `${otherTarget}>${excludeIds.join('|')}`
-  if (otherBox !== null && key === otherKey) return
-  if (otherBox === null) {
-    otherBox = engine.addEntity()
-    Transform.create(otherBox, { position: Vector3.create(CENTRE_X, 0, CENTRE_Z) })
-  }
-  AvatarModifierArea.createOrReplace(otherBox, { area: AREA, modifiers: [AvatarModifierType.AMT_HIDE_AVATARS], excludeIds })
-  otherKey = key
-}
-
-function tick(dt: number): void {
-  if (owners.size === 0 && !otherTarget) return
-  sinceS += dt
-  if (sinceS < REFRESH_S) return
-  sinceS = 0
-  sync()
-  syncOther()
-}
+let box: Entity | null = null
+let boxKey = ''
+let extent: SceneExtent | null = null
+let extentRead: 'idle' | 'reading' | 'done' = 'idle'
+let connected: string[] = []
+let connectedReading = false
+let sinceConnectedS = AVATAR_HIDE_CONNECTED_POLL_S
+let sinceWriteS = 0
+let systemAdded = false
 
 export function hideAvatarOf(id: string | null): void {
-  const target = id?.toLowerCase() ?? ''
+  const target = normalizePlayerId(id)
   if (target === otherTarget) return
   otherTarget = target
-  if (!systemOn) {
-    systemOn = true
-    engine.addSystem(tick)
-  }
-  syncOther()
+  start()
+  refreshAvatarHide()
 }
 
 export function hideOwnBody(owner: string, hidden: boolean): boolean {
-  if (hidden) owners.add(owner)
-  else owners.delete(owner)
-  if (!systemOn) {
-    systemOn = true
-    engine.addSystem(tick)
-  }
-  sync()
+  if (hidden === selfOwners.has(owner)) return true
+  if (hidden) selfOwners.add(owner)
+  else selfOwners.delete(owner)
+  start()
+  refreshAvatarHide()
   return true
+}
+
+function requests(): AvatarHideRequest[] {
+  const all: AvatarHideRequest[] = []
+  if (otherTarget) all.push(new Set([otherTarget]))
+  if (selfOwners.size > 0) {
+    const me = normalizePlayerId(PlayerIdentityData.getOrNull(engine.PlayerEntity)?.address)
+    if (me) all.push(new Set([me]))
+  }
+  return all
+}
+
+function knownPlayers(): string[] {
+  const ids: string[] = [...connected]
+  for (const [, identity] of engine.getEntitiesWith(PlayerIdentityData)) {
+    if (identity.address) ids.push(identity.address)
+  }
+  return ids
+}
+
+function refreshAvatarHide(): void {
+  const plan = avatarHidePlan(requests(), knownPlayers())
+  if (!plan) {
+    if (box !== null) {
+      engine.removeEntity(box)
+      box = null
+      boxKey = ''
+    }
+    return
+  }
+  const shape = avatarHideBox(extent)
+  const visible = new Set(plan.excludeIds)
+  for (const [, avatar] of engine.getEntitiesWith(AvatarShape)) {
+    if (avatar.id) {
+      visible.add(avatar.id)
+      visible.add(avatar.id.toLowerCase())
+    }
+  }
+  const excludeIds = [...visible].sort()
+  const here = [...new Set(knownPlayers().map(normalizePlayerId))].sort().join(',')
+  const key = `${shape.centre.x},${shape.centre.z},${shape.size.x},${shape.size.z}|${excludeIds.join(',')}|${here}`
+  if (box !== null && key === boxKey) return
+  boxKey = key
+  sinceWriteS = 0
+  if (box === null) box = engine.addEntity()
+  Transform.createOrReplace(box, { position: { ...shape.centre } })
+  AvatarModifierArea.createOrReplace(box, {
+    area: { ...shape.size },
+    excludeIds,
+    modifiers: [AvatarModifierType.AMT_HIDE_AVATARS, AvatarModifierType.AMT_HIDE_NAMETAGS]
+  })
+}
+
+async function readExtent(): Promise<void> {
+  try {
+    const info = await getSceneInformation({})
+    extent = sceneExtentFromMetadata(info?.metadataJson)
+  } catch {
+    extent = null
+  }
+  extentRead = 'done'
+  refreshAvatarHide()
+}
+
+async function readConnected(): Promise<void> {
+  connectedReading = true
+  try {
+    const answer = await getConnectedPlayers({})
+    connected = (answer?.players ?? []).map(player => player.userId).filter((id): id is string => !!id)
+  } catch {
+    connected = []
+  }
+  connectedReading = false
+}
+
+function start(): void {
+  if (systemAdded) return
+  systemAdded = true
+  engine.addSystem(dt => {
+    if (extentRead === 'idle') {
+      extentRead = 'reading'
+      void readExtent()
+    }
+    const step = Number.isFinite(dt) && dt > 0 ? dt : 0
+    sinceConnectedS += step
+    if ((otherTarget || selfOwners.size > 0) && !connectedReading && sinceConnectedS >= AVATAR_HIDE_CONNECTED_POLL_S) {
+      sinceConnectedS = 0
+      void readConnected()
+    }
+    sinceWriteS += step
+    if (box !== null && sinceWriteS >= AVATAR_HIDE_REASSERT_S) boxKey = ''
+    refreshAvatarHide()
+  })
 }

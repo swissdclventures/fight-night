@@ -11,6 +11,7 @@ import { startSpectating } from './spectate'
 import { startFightNightSound } from './fight-night-sound'
 import { startSideScraps } from './side-scrap'
 import { startNightDrive } from './night-drive'
+import { startRingGuard } from './ring-guard'
 import { startAudience } from './audience'
 import { startFighterProxy } from './fighter-proxy'
 
@@ -22,6 +23,7 @@ export function main(): void {
   startFightNightSound()
   createBoss()
   startQueue()
+  startRingGuard()
   startSpectating()
   startSideScraps()
   startAudience()

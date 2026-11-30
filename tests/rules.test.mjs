@@ -971,3 +971,32 @@ test('every sound has a place in the world, or the desktop client stays silent',
   const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
   assert.ok(drive.includes('Transform.create(song, {') && drive.includes('Transform.create(crowd, {'), 'the drive-away song and crowd have a place')
 })
+
+test('one hide box for the whole scene, written every second; watchers never see the fighter twice', () => {
+  const files = []
+  const walk = dir => {
+    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`
+      if (entry.isDirectory()) walk(rel)
+      else if (/\.tsx?$/.test(entry.name)) files.push(rel)
+    }
+  }
+  walk('src')
+  const boxes = files.filter(rel => readFileSync(join(root, rel), 'utf8').includes('AvatarModifierArea.'))
+  assert.deepEqual(boxes, ['src/own-body.ts'])
+  const body = readFileSync(join(root, 'src/own-body.ts'), 'utf8')
+  assert.equal(body.split('AvatarModifierArea.createOrReplace(').length - 1, 1, 'one box')
+  assert.ok(body.includes('if (box !== null && sinceWriteS >= AVATAR_HIDE_REASSERT_S) boxKey = \'\''), 'written again every second')
+  assert.ok(body.includes('AvatarModifierType.AMT_HIDE_NAMETAGS'), 'the hidden fighter loses the name tag too')
+})
+
+test('spectators stay out of the circle while someone fights, and runners leave the shot', () => {
+  const guard = readFileSync(join(root, 'src/ring-guard.ts'), 'utf8')
+  assert.ok(guard.includes('return !!turn?.fighting && !!me && turn.id !== me && !nightDriveView()'))
+  assert.ok(guard.includes('MeshCollider.setBox(wall, ColliderLayer.CL_PHYSICS)'))
+  assert.ok(readFileSync(join(root, 'src/index.ts'), 'utf8').includes('startRingGuard()'))
+  const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
+  for (const key of ['arena-hero', 'arena-mate', 'lift-hero', 'lift-mate']) {
+    assert.match(drive, new RegExp(`planRun\\('${key}'[^\\n]+, true(, [\\d.]+)?\\),`), `${key} vanishes`)
+  }
+})

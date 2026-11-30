@@ -787,10 +787,10 @@ export function prepareDriveAway(): void {
   stageCast(cast, 'street-hero', heroShape('fight-night-hero-street'), streetHero, 180)
   stageCast(cast, 'street-mate', friendShape('fight-night-friend-out-street'), streetMate, 180)
   const runs = [
-    planRun('arena-hero', arenaHeroStart, [point(CENTRE_X - 1.15, FIGHT_FLOOR_Y, SPAWN.z + 1.1)], OUT_RUN_AT, false),
-    planRun('arena-mate', arenaFriendStart, [point(CENTRE_X + 1.3, FIGHT_FLOOR_Y, SPAWN.z + 1.3)], OUT_RUN_AT + .12, false),
-    planRun('lift-hero', liftHero, [point(DOOR_X - .75, HALL_FLOOR_Y, DOOR_Z + 4.5)], OUT_LIFT_RUN, false, 3.4),
-    planRun('lift-mate', liftMate, [point(DOOR_X + .8, HALL_FLOOR_Y, DOOR_Z + 4.75)], OUT_LIFT_RUN + .1, false, 3.4),
+    planRun('arena-hero', arenaHeroStart, [point(CENTRE_X - 1.15, FIGHT_FLOOR_Y, SPAWN.z - 1.6)], OUT_RUN_AT, true),
+    planRun('arena-mate', arenaFriendStart, [point(CENTRE_X + 1.3, FIGHT_FLOOR_Y, SPAWN.z - 1.4)], OUT_RUN_AT + .12, true),
+    planRun('lift-hero', liftHero, [point(DOOR_X - .75, HALL_FLOOR_Y, DOOR_Z + 2.2)], OUT_LIFT_RUN, true, 4.6),
+    planRun('lift-mate', liftMate, [point(DOOR_X + .8, HALL_FLOOR_Y, DOOR_Z + 2.4)], OUT_LIFT_RUN + .08, true, 4.6),
     planRun('street-hero', streetHero, [passengerDoor], OUT_STREET_RUN, true),
     planRun('street-mate', streetMate, [truckCorner, driverExit], OUT_STREET_RUN + .08, true)
   ]
@@ -886,7 +886,7 @@ function animateDeparture(drive: Departure, time: number, previous: number): voi
     })
     if (run.vanish && crossed(run.endAt)) {
       dropCast(drive, run.key)
-      play(stage.doors[run.key === 'street-hero' ? 0 : 1], doorsSound, .5)
+      if (run.key.startsWith('street-')) play(stage.doors[run.key === 'street-hero' ? 0 : 1], doorsSound, .5)
     }
   }
 

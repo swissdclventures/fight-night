@@ -1,5 +1,5 @@
 import {
-  AssetLoad, AudioSource, AvatarShape, ColliderLayer, EasingFunction, engine, Entity, GltfContainer, GltfContainerLoadingState,
+  AssetLoad, AssetLoadLoadingState, AudioSource, AvatarShape, ColliderLayer, EasingFunction, engine, Entity, GltfContainer, GltfContainerLoadingState,
   InputModifier, LightSource, LoadingState, MainCamera, Material, MaterialTransparencyMode, MeshRenderer, PlayerIdentityData,
   Transform, Tween, VirtualCamera
 } from '@dcl/sdk/ecs'
@@ -46,8 +46,10 @@ const SKIP_GUARD_S = .35
 const SIT = 'emotes/fight_night_truck_emote.glb'
 const WALK = 'emotes/npc_walk_emote.glb'
 const BASE = 'urn:decentraland:off-chain:base-avatars:'
-const FIRST_SEAT_RETRY_MS = 5_000
-const SEAT_SETTLE_MS = 600
+const SEAT_FILE_WAIT_MS = 7_000
+const SEAT_SETTLE_MS = 1_400
+const MAX_SEAT_WAIT_MS = 14_000
+const EMOTE_LIST_WAIT_MS = 3_000
 const MAX_HULL_WAIT_MS = 8_500
 const SEAT_POSE_REFRESH_MS = 27_000
 const SEAT_LOCK_MS = 60 * 60 * 1_000
@@ -67,6 +69,12 @@ const truckMotor = 'truck-motor.wav'
 const doorOpen = 'truck-unlatch.mp3'
 const doorShut = 'truck-shut.mp3'
 const liftGate = 'lift-gate.mp3'
+const liftHum = 'lift-hum.mp3'
+const liftOpen = 'lift-open.mp3'
+const LIFT_DOT_OFF = Color4.create(.22, .1, .03, 1)
+const LIFT_DOT_ON = Color4.create(1, .62, .18, 1)
+const REVEAL_HOLD_S = 1.5
+const REVEAL_BLEND_S = .9
 const pavementSteps = ['step-pavement-a.mp3', 'step-pavement-b.mp3']
 const friendWearables = ['black_jacket', 'distressed_black_Jeans', 'sport_black_shoes', 'casual_hair_01', 'eyes_00', 'eyebrows_00', 'mouth_00']
   .map(name => BASE + name)
@@ -92,6 +100,7 @@ let active: NightDrive | undefined
 let ringsidePresence: { friend: Entity; light: Entity } | undefined
 let autoEntry = true
 const emotes = new Map<string, string>()
+let emotesResolved = false
 let expressionStamp = 0
 
 function playEmote(friend: Entity, expression: string): void {
@@ -164,14 +173,25 @@ function pinDriver(friend: Entity): void {
   Tween.setMove(friend, driverSeat, driverSeat, SEAT_LOCK_MS, EasingFunction.EF_LINEAR)
 }
 
+function seatFileLoaded(stage: Stage): boolean {
+  for (const state of AssetLoadLoadingState.get(stage.seatLoad) ?? []) {
+    if (state.asset.toLowerCase().endsWith(SIT) &&
+        (state.currentState === LoadingState.FINISHED || state.currentState === LoadingState.FINISHED_WITH_ERROR)) return true
+  }
+  return false
+}
+
 function holdDriverSeat(drive: NightDrive, now: number): boolean {
   const { stage } = drive
-  if (!drive.seatRetried && now - drive.seatCreatedAt >= FIRST_SEAT_RETRY_MS) {
+  const waited = now - drive.seatCreatedAt
+  if (!drive.seatRetried && (emotesResolved || waited >= EMOTE_LIST_WAIT_MS) &&
+      (seatFileLoaded(stage) || waited >= SEAT_FILE_WAIT_MS)) {
+    if (emotes.size) AvatarShape.getMutable(stage.friend).emotes = [...emotes.values()]
     playEmote(stage.friend, SIT)
     drive.seatCueAt = now
     drive.seatRetried = true
   }
-  if (now - drive.seatCueAt >= SEAT_POSE_REFRESH_MS) {
+  if (drive.seatRetried && now - drive.seatCueAt >= SEAT_POSE_REFRESH_MS) {
     playEmote(stage.friend, SIT)
     drive.seatCueAt = now
   }
@@ -179,9 +199,10 @@ function holdDriverSeat(drive: NightDrive, now: number): boolean {
   const transform = Transform.getMutable(stage.friend)
   if (Vector3.distance(transform.position, driverSeat) > .02) transform.position = driverSeat
   if (drive.time > 0) return true
+  if (waited >= MAX_SEAT_WAIT_MS) return true
   return drive.seatRetried && now - drive.seatCueAt >= SEAT_SETTLE_MS && (
     GltfContainerLoadingState.getOrNull(stage.hull)?.currentState === LoadingState.FINISHED ||
-    now - drive.seatCreatedAt >= MAX_HULL_WAIT_MS
+    waited >= MAX_HULL_WAIT_MS
   )
 }
 
@@ -368,6 +389,9 @@ function createStage() {
     model('freight-lift-gate', Vector3.Zero(), id)
     return { id, side }
   })
+  box(point(DOOR_X + .35, HALL_FLOOR_Y + 2.25, DOOR_Z + 8.03), point(.58, .16, .03), Color4.create(.05, .05, .06, 1), false, roadsideEntrance)
+  const liftDots = [-1, 0, 1].map(i => box(point(DOOR_X + .35 + i * .16, HALL_FLOOR_Y + 2.25, DOOR_Z + 8.0), point(.07, .07, .02),
+    LIFT_DOT_OFF, true, roadsideEntrance))
   hallBox(0, 1.31, 9.72, 3.04, 3.08, .14, inset)
   hallBox(0, 2.72, 9.10, 3.00, .22, 1.35, inset)
   for (const side of [-1, 1]) {
@@ -420,13 +444,14 @@ function createStage() {
   Transform.create(friend, { position: driverSeat, parent: truck })
   dressFriend(friend, 'fight-night-driver')
   pinDriver(friend)
-  playEmote(friend, SIT)
+  const seatLoad = entity(Vector3.Zero())
+  AssetLoad.create(seatLoad, { assets: [SIT, WALK] })
   const motor = entity(Vector3.Zero())
   const voice = entity(Vector3.Zero())
-  AssetLoad.create(voice, { assets: [VOICE_FILE, truckMotor, doorOpen, doorShut, liftGate, ...pavementSteps].map(file => SOUND + file) })
+  AssetLoad.create(voice, { assets: [VOICE_FILE, truckMotor, doorOpen, doorShut, liftGate, liftHum, liftOpen, ...pavementSteps].map(file => SOUND + file) })
   const doors = [entity(Vector3.Zero()), entity(Vector3.Zero())]
   const steps = [entity(Vector3.Zero()), entity(Vector3.Zero())]
-  return { entities, hull, wheels, roadPool, cabSweep, roadMarks, streetLamps, roadsideEntrance, liftGates, shaftBands,
+  return { entities, hull, wheels, roadPool, cabSweep, seatLoad, liftDots, liftLit: { count: 0 }, roadMarks, streetLamps, roadsideEntrance, liftGates, shaftBands,
     camera, friend, motor, voice, doors, steps, ringsideLight, entranceLight }
 }
 
@@ -510,8 +535,15 @@ function animate(stage: Stage, time: number, previous: number): void {
       playEmote(stage.friend, 'idle')
     }
     const reveal = ease((time - ARENA_AT) / 1.1)
-    eye.position = point(SPAWN.x, FIGHT_FLOOR_Y + 1.66, SPAWN.z + .48 * reveal)
-    eye.rotation = yaw(12 - 5 * ease((time - ARENA_AT - 2.3) / 1.25))
+    const ground = point(SPAWN.x, FIGHT_FLOOR_Y + 1.66, SPAWN.z + .48 * reveal)
+    const groundTurn = yaw(12 - 5 * ease((time - ARENA_AT - 2.3) / 1.25))
+    const since = time - ARENA_AT
+    const drift = clamp(since / (REVEAL_HOLD_S + REVEAL_BLEND_S))
+    const high = point(SPAWN.x - 4.5 + 2.2 * drift, FIGHT_FLOOR_Y + 10.5 - 2.4 * drift, SPAWN.z - 7 + 2.5 * drift)
+    const highTurn = Quaternion.fromEulerDegrees(25 - 4 * drift, Math.atan2(CENTRE_X - high.x, CENTRE_Z - high.z) * 180 / Math.PI, 0)
+    const down = ease((since - REVEAL_HOLD_S) / REVEAL_BLEND_S)
+    eye.position = Vector3.lerp(high, ground, down)
+    eye.rotation = Quaternion.slerp(highTurn, groundTurn, down)
     return
   }
 
@@ -535,6 +567,8 @@ function animate(stage: Stage, time: number, previous: number): void {
       Tween.setMove(stage.friend, threshold, liftFriend, (LIFT_AT - HALL_AT) * 1000, EasingFunction.EF_LINEAR)
     }
     if (crossed(LIFT_CLOSE_AT)) play(stage.doors[1], liftGate, .45)
+    if (crossed(LIFT_RISE_AT)) play(stage.doors[0], liftHum, .38)
+    if (crossed(ARENA_AT - .45)) play(stage.doors[1], liftOpen, .42)
     if (crossed(LIFT_AT)) {
       const friend = Transform.getMutable(stage.friend)
       Tween.deleteFrom(stage.friend)
@@ -552,7 +586,13 @@ function animate(stage: Stage, time: number, previous: number): void {
     for (const { id, y } of stage.shaftBands) {
       Transform.getMutable(id).position.y = ROAD_Y - .08 + ((y - shaftTravel) % shaftCycle + shaftCycle) % shaftCycle
     }
-    const cabJolt = .022 * Math.sin(rideTime * 15) * Math.exp(-rideTime * 3)
+    const lit = rideTime > 0 ? Math.min(stage.liftDots.length, 1 + Math.floor(rideTime / .65)) : 0
+    if (lit !== stage.liftLit.count) {
+      stage.liftLit.count = lit
+      stage.liftDots.forEach((dot, index) => Material.setBasicMaterial(dot, { diffuseColor: index < lit ? LIFT_DOT_ON : LIFT_DOT_OFF }))
+    }
+    const hum = rideTime > 0 ? .006 * Math.sin(rideTime * 41) : 0
+    const cabJolt = .022 * Math.sin(rideTime * 15) * Math.exp(-rideTime * 3) + hum
     eye.position = point(DOOR_X - .25 * throughHall, ROAD_Y + 1.65 + .055 * ease(throughHall / .12) + walkBob + cabJolt,
       HALL_START_Z + (LIFT_CAMERA_Z - HALL_START_Z) * throughHall)
     const lookAtLamp = ease(throughHall / .15) * (1 - ease((throughHall - .18) / .22))
@@ -580,6 +620,7 @@ async function loadNightDriveEmotes(): Promise<void> {
     }
   } catch {
   }
+  emotesResolved = true
 }
 
 export function startNightDrive(): void {

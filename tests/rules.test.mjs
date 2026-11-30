@@ -809,3 +809,14 @@ test('the island reads at night: a cool fill, a living crowd and litter that nev
   const props = readFileSync(join(root, 'src/arena-props.ts'), 'utf8')
   assert.ok(!props.includes('MeshCollider'), 'litter has no collision')
 })
+
+test('the drive starts with the driver seated, keeps its length, and the island rocks stay inside the scene', () => {
+  const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
+  assert.ok(drive.includes('(seatFileLoaded(stage) || waited >= SEAT_FILE_WAIT_MS)'), 'the sitting pose is loaded before it is cued')
+  assert.ok(drive.includes('AssetLoad.create(seatLoad, { assets: [SIT, WALK] })'))
+  assert.match(drive, /const MAX_SEAT_WAIT_MS = 1[0-5]_000/)
+  assert.match(drive, /const FINISH_AT = 34\.3/)
+  const props = readFileSync(join(root, 'src/arena-props.ts'), 'utf8')
+  assert.ok(props.includes('if (!insideScene(x, z, reach)) return'))
+  assert.ok(!props.includes('MeshCollider'))
+})

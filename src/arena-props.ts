@@ -103,3 +103,49 @@ export function scatterLitter(): void {
       Color4.create(.04, .03, .02, .32))
   }
 }
+
+const SCENE_MIN = { x: .4, z: .4 }
+const SCENE_MAX = { x: 111.6, z: 79.6 }
+
+function insideScene(x: number, z: number, reach: number): boolean {
+  return x - reach >= SCENE_MIN.x && x + reach <= SCENE_MAX.x && z - reach >= SCENE_MIN.z && z + reach <= SCENE_MAX.z
+}
+
+function rock(x: number, y: number, z: number, scale: Vector3, rotation: Quaternion, cone = false): void {
+  const reach = Math.max(scale.x, scale.z) / 2
+  if (!insideScene(x, z, reach)) return
+  const entity = engine.addEntity()
+  Transform.create(entity, { position: Vector3.create(x, y, z), scale, rotation })
+  if (cone) MeshRenderer.setCylinder(entity, .04, .5)
+  else MeshRenderer.setSphere(entity)
+  const shade = .11 + random() * .06
+  Material.setPbrMaterial(entity, { albedoColor: Color4.create(shade * 1.08, shade, shade * .9, 1), roughness: 1, metallic: 0 })
+}
+
+export function islandRocks(edgeRadius: number, deckY: number, thickness: number): void {
+  for (let i = 0; i < 26; i += 1) {
+    const angle = (i / 26) * Math.PI * 2 + random() * .2
+    const radius = edgeRadius - .6 + random() * 1.4
+    const wide = 1.6 + random() * 2
+    const tall = 1.1 + random() * 1.3
+    const x = CENTRE_X + Math.cos(angle) * radius
+    const z = CENTRE_Z + Math.sin(angle) * radius
+    rock(x, deckY - .08 - tall / 2, z, Vector3.create(wide, tall, wide * (.6 + random() * .5)),
+      Quaternion.fromEulerDegrees(random() * 20 - 10, random() * 360, random() * 20 - 10))
+  }
+  for (let i = 0; i < 7; i += 1) {
+    const angle = random() * Math.PI * 2
+    const radius = random() * edgeRadius * .55
+    const wide = 11 + random() * 8
+    rock(CENTRE_X + Math.cos(angle) * radius, deckY - thickness - .6 - random() * .8, CENTRE_Z + Math.sin(angle) * radius,
+      Vector3.create(wide, 2.4 + random() * 1.6, wide * (.7 + random() * .3)), Quaternion.fromEulerDegrees(0, random() * 360, 0))
+  }
+  for (let i = 0; i < 11; i += 1) {
+    const angle = random() * Math.PI * 2
+    const radius = random() * edgeRadius * .72
+    const length = 4 + random() * 7
+    const wide = 4 + random() * 6
+    rock(CENTRE_X + Math.cos(angle) * radius, deckY - thickness - .4 - length / 2, CENTRE_Z + Math.sin(angle) * radius,
+      Vector3.create(wide, length, wide * (.7 + random() * .3)), Quaternion.fromEulerDegrees(random() * 14 - 7, random() * 360, random() * 14 - 7), true)
+  }
+}

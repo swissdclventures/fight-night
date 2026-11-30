@@ -19,7 +19,7 @@ import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { CENTRE_X, CENTRE_Z, DECK_RADIUS_M, DECK_Y, FIGHT_FLOOR_Y } from './layout'
 import { nightDriveView } from './night-drive'
 import { scrapPlatformKnown, scrapTouchControls } from './plugins/scrap-platform'
-import { scatterLitter } from './arena-props'
+import { islandRocks, scatterLitter } from './arena-props'
 
 const DECK_THICK_M = 1.6
 let resortLighting = false
@@ -193,7 +193,7 @@ function islandMist(): void {
   }
   for (const bank of banks) addMist(bank, true)
   for (const wisp of wisps) addMist(wisp, false)
-  for (const [x, z] of [[-21, 3], [19, -7], [3, 21], [-5, -21], [15, 16], [-16, -15]] as const) {
+  for (const [x, z] of [[-21, 3], [19, -7], [4, 16], [-5, -21], [15, 14], [-16, -15]] as const) {
     const cloud = engine.addEntity()
     Transform.create(cloud, { position: at(x, DECK_Y - 4.5, z) })
     ParticleSystem.create(cloud, {
@@ -359,4 +359,5 @@ export function buildArena(): void {
   islandMist()
   firelight()
   scatterLitter()
+  islandRocks(DECK_RADIUS_M, DECK_Y, DECK_THICK_M)
 }

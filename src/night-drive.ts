@@ -514,6 +514,7 @@ function play(entity: Entity, file: string, volume: number, loop = false): void 
     AudioSource.playSound(entity, SOUND + file)
     return
   }
+  if (!Transform.has(entity)) Transform.create(entity)
   AudioSource.createOrReplace(entity, { audioClipUrl: SOUND + file, playing: true, loop, volume, global: true, currentTime: 0 })
 }
 
@@ -795,6 +796,8 @@ export function prepareDriveAway(): void {
   ]
   const song = engine.addEntity()
   const crowd = engine.addEntity()
+  Transform.create(song, { position: point(CENTRE_X, FIGHT_FLOOR_Y + 2, CENTRE_Z) })
+  Transform.create(crowd, { position: point(CENTRE_X, FIGHT_FLOOR_Y + 2, CENTRE_Z) })
   stage.entities.push(song, crowd)
   AssetLoad.create(song, { assets: [DRIVE_SONG, SOUND + takeoffSound, SOUND + doorsSound, 'sounds/pit/crowd-wild.mp3'] })
   departure = { stage, time: 0, level: 1, cast, runs, song, crowd, started: false, skipTo: 0, choice: null }
@@ -857,6 +860,7 @@ function finishDriveAway(drive: Departure): void {
 }
 
 function playPit(entity: Entity, url: string, volume: number, loop = false): void {
+  if (!Transform.has(entity)) Transform.create(entity)
   AudioSource.createOrReplace(entity, { audioClipUrl: url, playing: true, loop, volume, global: true, currentTime: 0 })
 }
 

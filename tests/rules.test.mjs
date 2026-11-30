@@ -917,7 +917,7 @@ test('the crowd dresses after the driver, the song sets the length of the ending
   const props = readFileSync(join(root, 'src/arena-props.ts'), 'utf8')
   assert.ok(props.includes('overStreet ? deckY - thickness - .4 - STREET.clearTopY'), 'hanging rocks stay above the street')
   const ui = readFileSync(join(root, 'src/ui.tsx'), 'utf8')
-  assert.ok(ui.includes('const width = Math.max(screenWidth, Math.round(screenHeight * 16 / 9))'), 'the arrival card fills the screen')
+  assert.ok(/key="arrival-card" uiTransform=\{\{\s+positionType: 'absolute', position: \{ top: 0, left: 0 \}, width: '100%', height: '100%'/.test(ui), 'the arrival card fills the screen')
 })
 
 test('the queue lives on the data server: one fighter, the rest wait, and a silent player drops out', async () => {
@@ -944,4 +944,30 @@ test('the queue lives on the data server: one fighter, the rest wait, and a sile
   assert.ok(client.includes(`const SERVER = 'https://data.swissverse.org${path}'`), 'the game calls the path the server signs')
   assert.ok(client.includes('pollServer(now)') && client.includes('if (serverLive(now)) {'), 'the server queue comes first')
   assert.ok(client.includes('if (host === local && isQueueReady() && state.active'), 'peer-to-peer stays as the fallback')
+})
+
+test('every sound has a place in the world, or the desktop client stays silent', () => {
+  const files = []
+  const walk = dir => {
+    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`
+      if (entry.isDirectory()) walk(rel)
+      else if (/\.tsx?$/.test(entry.name)) files.push(rel)
+    }
+  }
+  walk('src')
+  const silent = []
+  for (const rel of files) {
+    const source = readFileSync(join(root, rel), 'utf8')
+    for (const match of source.matchAll(/AudioSource\.(?:create|createOrReplace)\(\s*([A-Za-z_][\w.]*)/g)) {
+      const name = match[1].split('.').pop()
+      const placed = new RegExp(`Transform\\.(?:create|createOrReplace)\\(\\s*(?:[\\w.]+\\.)?${name}\\b`).test(source) ||
+        new RegExp(`(?:const|let)\\s+${name}\\s*=\\s*(?:entity|source)\\(`).test(source) ||
+        source.includes(`if (!Transform.has(${name})) Transform.create(${name})`)
+      if (!placed) silent.push(`${rel}: ${match[1]}`)
+    }
+  }
+  assert.deepEqual(silent, [])
+  const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
+  assert.ok(drive.includes('Transform.create(song, {') && drive.includes('Transform.create(crowd, {'), 'the drive-away song and crowd have a place')
 })

@@ -297,15 +297,9 @@ function spectatorScraps() {
 }
 
 function arrivalCard() {
-  const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
-  const screenWidth = canvas?.width || 1280
-  const screenHeight = canvas?.height || 720
-  const width = Math.max(screenWidth, Math.round(screenHeight * 16 / 9))
-  const height = Math.round(width * 9 / 16)
   return (
     <UiEntity key="arrival-card" uiTransform={{
-      positionType: 'absolute', position: { top: Math.round((screenHeight - height) / 2), left: Math.round((screenWidth - width) / 2) },
-      width, height, pointerFilter: 'none'
+      positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%', pointerFilter: 'none'
     }} uiBackground={{ texture: { src: 'images/fight-night-feature.jpg' }, textureMode: 'stretch', color: Color4.White() }} />
   )
 }

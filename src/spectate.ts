@@ -13,6 +13,7 @@ import { Vector3 } from '@dcl/sdk/math'
 import { CENTRE_X, CENTRE_Z, DECK_Y, PLOT_M } from './layout'
 import { freshShowEvents, readShowEvents, recentShowEvents, type ShowEvent, type StampedShowEvent } from '@shared/pit-show'
 import { applyShowEvent, clearRingsideShow } from './ringside-show'
+import { relayEmit, relayOn, RELAY_SEND_GAP_MS } from './relay'
 
 const CHANNEL = 'pit-queue/fight'
 type HookCue = { side: ScrapHookSide; ageMs: number }
@@ -74,8 +75,8 @@ function readResort(value: LastResortFrame | undefined): LastResortFrame | null 
   return { ...value, aim: aim ? value.aim : undefined, water: water ? burst : undefined }
 }
 
-export function startSpectating(): void {
-  bus.on(CHANNEL, (message, sender) => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function hearFight(message: any, sender: string | undefined): void {
     const turn = queueView().active
     if (!turn?.fighting || turn.id === localQueueId() || sender?.toLowerCase() !== turn.id ||
         !message || message.key !== attemptKey(turn)) return
@@ -118,7 +119,11 @@ export function startSpectating(): void {
       heardAt = cue.at
       stirCrowd(cue.kind, cue.who === 'player' || cue.who === 'boss' ? cue.who : undefined)
     }
-  })
+}
+
+export function startSpectating(): void {
+  bus.on(CHANNEL, hearFight)
+  relayOn(CHANNEL, hearFight)
 }
 
 export function broadcastFight(
@@ -140,7 +145,10 @@ export function broadcastFight(
   const frame = observeBoss()
   const cue = outgoingCue?.key === key && now - outgoingCue.at < 600 ? outgoingCue : undefined
   const events = outgoingEvents.map(({ n, e }) => ({ n, e }))
-  if (frame) bus.emit(CHANNEL, { key, frame, drink, resort, victory, cue, stats: fightStats, hook, events, sentAt: now })
+  if (!frame) return
+  const payload = { key, frame, drink, resort, victory, cue, stats: fightStats, hook, events, sentAt: now }
+  bus.emit(CHANNEL, payload)
+  relayEmit(CHANNEL, payload as unknown as Record<string, unknown>, RELAY_SEND_GAP_MS)
 }
 
 export function watchedStats(turn: PitTurn, now: number): FightStats | null {

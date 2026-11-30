@@ -9,7 +9,7 @@ import {
 import { bossActor } from './boss'
 import { CENTRE_X, CENTRE_Z, DECK_Y } from './layout'
 import { hideAvatarOf } from './own-body'
-import { createNpcAvatar, redressNpcAvatar } from './npc-avatar'
+import { createNpcAvatar, hideNpcAvatar, redressNpcAvatar, showNpcAvatar } from './npc-avatar'
 
 const PROXY_ID = npcAvatarId('fight-night-fighter')
 const MOVE_PATHS = Object.values(FIGHTER_MOVES).map(move => move.path)
@@ -17,7 +17,7 @@ const BASE_BODY = 'urn:decentraland:off-chain:base-avatars:BaseMale'
 
 let proxy: {
   entity: Entity; id: string; key: string; dressedAt: number; lostAt: number; holdUntil: number; guardAt: number
-  fallen: boolean; lungeAt: number; lungeMs: number
+  fallen: boolean; lungeAt: number; lungeMs: number; shown: boolean
 } | null = null
 let stamp = 0
 let urns: string[] = []
@@ -86,14 +86,21 @@ export function watchFighter(turn: { id: string; name: string } | null, now: num
     const entity = engine.addEntity()
     Transform.create(entity, { position: Vector3.clone(from.position) })
     dress(entity, look, turn.name)
-    proxy = { entity, id: turn.id, key, dressedAt: now, lostAt: 0, holdUntil: 0, guardAt: 0, fallen: false, lungeAt: 0, lungeMs: 0 }
+    hideNpcAvatar(entity)
+    proxy = { entity, id: turn.id, key, dressedAt: now, lostAt: 0, holdUntil: 0, guardAt: 0, fallen: false, lungeAt: 0, lungeMs: 0, shown: false }
   } else if (standInNeedsDress(proxy.key, proxy.dressedAt, key, now)) {
     dress(proxy.entity, look, turn.name)
     proxy.key = key
     proxy.dressedAt = now
   }
   proxy.lostAt = 0
-  hideAvatarOf(standInCoversFighter(proxy.dressedAt, now) ? turn.id : null)
+  const covers = standInCoversFighter(proxy.dressedAt, now)
+  if (covers !== proxy.shown) {
+    proxy.shown = covers
+    if (covers) showNpcAvatar(proxy.entity)
+    else hideNpcAvatar(proxy.entity)
+  }
+  hideAvatarOf(covers ? turn.id : null)
   if (health !== null && health <= 0 && !proxy.fallen) fighterMove('collapse', now)
   if (health !== null && health > 0) proxy.fallen = false
   if (guarding && !proxy.fallen && now >= proxy.holdUntil && now - proxy.guardAt >= FIGHTER_GUARD_REFRESH_MS) {

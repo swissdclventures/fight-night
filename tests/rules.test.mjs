@@ -1000,3 +1000,21 @@ test('spectators stay out of the circle while someone fights, and runners leave 
     assert.match(drive, new RegExp(`planRun\\('${key}'[^\\n]+, true(, [\\d.]+)?\\),`), `${key} vanishes`)
   }
 })
+
+test('fight frames and crowd reactions also travel through the data server', () => {
+  const relay = readFileSync(join(root, 'src/relay.ts'), 'utf8')
+  const fn = readFileSync(join(root, 'supabase/functions/fight-night-queue/index.ts'), 'utf8')
+  const path = fn.match(/const RELAY_PATH = '([^']+)'/)[1]
+  assert.ok(relay.includes(`const RELAY = 'https://data.swissverse.org${path}'`), 'the game calls the path the server signs')
+  const spectate = readFileSync(join(root, 'src/spectate.ts'), 'utf8')
+  assert.ok(spectate.includes('relayOn(CHANNEL, hearFight)') && spectate.includes('relayEmit(CHANNEL, payload'))
+  const audience = readFileSync(join(root, 'src/audience.ts'), 'utf8')
+  assert.ok(audience.includes('relayOn(CHANNEL, hearReaction)') && audience.includes('relayEmit(CHANNEL, { kind, at: now })'))
+  for (const channel of ["'pit-queue/fight'", "'pit-crowd/react'"]) assert.ok(fn.includes(channel), channel)
+})
+
+test('watchers never see the fighter twice: the stand-in appears in the same frame the real avatar hides', () => {
+  const proxy = readFileSync(join(root, 'src/fighter-proxy.ts'), 'utf8')
+  assert.ok(/dress\(entity, look, turn\.name\)\s+hideNpcAvatar\(entity\)/.test(proxy), 'the stand-in waits hidden while it loads')
+  assert.ok(/if \(covers\) showNpcAvatar\(proxy\.entity\)[\s\S]{0,80}hideAvatarOf\(covers \? turn\.id : null\)/.test(proxy))
+})

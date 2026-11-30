@@ -2,6 +2,12 @@ import { Authenticator, type AuthChain } from 'npm:@dcl/crypto@3.9.0'
 import { parseQueueAction, readQueueRoom, syncQueueRoom } from './queue-room.js'
 
 const FUNCTION_PATH = '/functions/v1/fight-night-queue/sync'
+const RELAY_PATH = '/functions/v1/fight-night-queue/relay'
+const RELAY_CHANNELS = new Set(['pit-queue/fight', 'pit-crowd/react'])
+const RELAY_MAX_BODY = 12_000
+const RELAY_READ_MS = 3_000
+const RELAY_KEEP_MS = 20_000
+const RELAY_READ_ROWS = 60
 const WORLD = 'fightnight.dcl.eth'
 const MAX_SIGNATURE_AGE_MS = 120_000
 const MAX_BODY = 512
@@ -25,7 +31,7 @@ const chainHeaders = Array.from({ length: 8 }, (_, i) => [
 ]).flat()
 const cors = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': ['content-type', 'x-identity-timestamp', 'x-identity-metadata', ...chainHeaders].join(', ')
 }
 
@@ -33,7 +39,7 @@ function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: cors })
 }
 
-function database(path: string, method: 'GET' | 'PATCH', body?: object): Promise<Response> {
+function database(path: string, method: 'GET' | 'PATCH' | 'POST' | 'DELETE', body?: object): Promise<Response> {
   const origin = Deno.env.get('SUPABASE_URL')
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
   if (!origin || !key) throw Error('Database configuration unavailable')
@@ -41,14 +47,14 @@ function database(path: string, method: 'GET' | 'PATCH', body?: object): Promise
     method,
     headers: {
       apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json',
-      ...(method === 'PATCH' ? { Prefer: 'return=representation' } : {})
+      ...(method === 'PATCH' ? { Prefer: 'return=representation' } : method === 'POST' || method === 'DELETE' ? { Prefer: 'return=minimal' } : {})
     },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(6_000)
   })
 }
 
-async function signedPlayer(request: Request, body: string): Promise<string | null> {
+async function signedPlayer(request: Request, body: string, path = FUNCTION_PATH): Promise<string | null> {
   const rawMetadata = request.headers.get('x-identity-metadata')
   const rawTime = request.headers.get('x-identity-timestamp')
   if (!rawMetadata || rawMetadata.length > 4096 || !rawTime || !/^\d{13}$/.test(rawTime)) return null
@@ -71,7 +77,7 @@ async function signedPlayer(request: Request, body: string): Promise<string | nu
       chain.push(JSON.parse(link))
     }
     if (chain.length < 3) return null
-    const signed = `${request.method.toLowerCase()}:${FUNCTION_PATH}:${rawTime}:${rawMetadata}`
+    const signed = `${request.method.toLowerCase()}:${path}:${rawTime}:${rawMetadata}`
     const grant = { service: 'fight-night-queue', operation: 'sync', resource: WORLD }
     let checked = await Authenticator.authorizeSignature(signed, chain, provider, grant)
     if (!checked.ok && signed !== signed.toLowerCase()) {
@@ -105,10 +111,43 @@ async function sync(player: string, name: string, action: ReturnType<typeof pars
   return json({ error: 'Queue busy' }, 409)
 }
 
+async function relayWrite(request: Request): Promise<Response> {
+  if (Number(request.headers.get('content-length')) > RELAY_MAX_BODY) return json({ error: 'Invalid body' }, 400)
+  const body = await request.text()
+  if (body.length > RELAY_MAX_BODY) return json({ error: 'Invalid body' }, 400)
+  const player = await signedPlayer(request, body, RELAY_PATH)
+  if (!player) return json({ error: 'Signed Fight Night request required' }, 401)
+  const value = JSON.parse(body)
+  const channel = String(value?.channel ?? '')
+  if (!RELAY_CHANNELS.has(channel) || !value?.message || typeof value.message !== 'object') return json({ error: 'Invalid message' }, 400)
+  const now = Date.now()
+  const write = await database('fight_night_relay', 'POST', { channel, sender: player, message: value.message, at: now })
+  if (!write.ok) throw Error(`Relay write ${write.status}`)
+  if (Math.random() < .05) await database(`fight_night_relay?at=lt.${now - RELAY_KEEP_MS}`, 'DELETE')
+  return json({ ok: true })
+}
+
+async function relayRead(url: URL): Promise<Response> {
+  const after = url.searchParams.get('after') ?? '0'
+  if (!/^\d{1,15}$/.test(after)) return json({ error: 'Invalid cursor' }, 400)
+  const query = new URLSearchParams({
+    select: 'id,channel,sender,message', id: `gt.${after}`, at: `gt.${Date.now() - RELAY_READ_MS}`,
+    order: 'id.asc', limit: String(RELAY_READ_ROWS)
+  })
+  const read = await database(`fight_night_relay?${query}`, 'GET')
+  if (!read.ok) throw Error(`Relay read ${read.status}`)
+  return json({ rows: await read.json() })
+}
+
 export async function handler(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
   const url = new URL(request.url)
   try {
+    if (/\/fight-night-queue\/relay\/?$/.test(url.pathname)) {
+      if (request.method === 'GET') return await relayRead(url)
+      if (request.method === 'POST') return await relayWrite(request)
+      return json({ error: 'Not found' }, 404)
+    }
     if (request.method !== 'POST' || !/\/fight-night-queue\/sync\/?$/.test(url.pathname)) return json({ error: 'Not found' }, 404)
     if (Number(request.headers.get('content-length')) > MAX_BODY) return json({ error: 'Invalid body' }, 400)
     const body = await request.text()

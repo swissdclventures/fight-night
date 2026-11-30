@@ -4,6 +4,7 @@ import {
 } from '@dcl/sdk/ecs'
 import { Color4, Vector3 } from '@dcl/sdk/math'
 import { MessageBus } from '@dcl/sdk/message-bus'
+import { relayEmit, relayOn } from './relay'
 import { triggerSceneEmote } from '~system/RestrictedActions'
 import {
   acceptReaction, AUDIENCE_COOLDOWN_MS, AUDIENCE_EMOTE, AUDIENCE_FEED_LINES, AUDIENCE_FEED_MS, AUDIENCE_KINDS,
@@ -83,6 +84,20 @@ function watchingAFight(): boolean {
     Math.abs(me.y - DECK_Y) < 4 && Math.hypot(me.x - CENTRE_X, me.z - CENTRE_Z) <= DECK_RADIUS_M
 }
 
+const heardReactions: string[] = []
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function hearReaction(message: any, sender: string | undefined): void {
+  const id = typeof sender === 'string' ? sender.toLowerCase() : ''
+  const kind = readAudienceKind(message?.kind)
+  if (!id || id === 'self' || id === localQueueId() || id.length > 80 || !kind) return
+  const tag = `${id}:${Number.isFinite(message?.at) ? message.at : Date.now()}`
+  if (heardReactions.includes(tag)) return
+  heardReactions.push(tag)
+  if (heardReactions.length > 64) heardReactions.shift()
+  receive(id, nameOf(id), kind, Date.now())
+}
+
 function receive(id: string, name: string, kind: AudienceKind, now: number): void {
   if (queueView().active?.fighting !== true || nightDriveView()) return
   const result = acceptReaction(state, id, kind, now)
@@ -98,7 +113,8 @@ export function audienceReact(kind: AudienceKind): void {
   const now = Date.now()
   if (!watchingAFight() || now - lastSentAt < AUDIENCE_COOLDOWN_MS) return
   lastSentAt = now
-  bus.emit(CHANNEL, { kind })
+  bus.emit(CHANNEL, { kind, at: now })
+  relayEmit(CHANNEL, { kind, at: now })
   void triggerSceneEmote({ src: AUDIENCE_EMOTE[kind], loop: false })
   const local = localQueueId()
   receive(local, AvatarBase.getOrNull(engine.PlayerEntity)?.name || 'You', kind, now)
@@ -128,11 +144,7 @@ function tick(): void {
 }
 
 export function startAudience(): void {
-  bus.on(CHANNEL, (message, sender) => {
-    const id = typeof sender === 'string' ? sender.toLowerCase() : ''
-    const kind = readAudienceKind(message?.kind)
-    if (!id || id === 'self' || id === localQueueId() || id.length > 80 || !kind) return
-    receive(id, nameOf(id), kind, Date.now())
-  })
+  bus.on(CHANNEL, hearReaction)
+  relayOn(CHANNEL, hearReaction)
   engine.addSystem(tick)
 }

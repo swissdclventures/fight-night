@@ -1,6 +1,6 @@
 # Fight Night
 
-A three-minute boss fight for Decentraland. Ride to a firelit lot after dark, step into the circle and knock out **THE LANDLORD** while the crowd watches.
+A three-minute boss fight for Decentraland. Ride through the night to a pit on a floating island, step into the circle and knock out **THE LANDLORD** while the crowd watches.
 
 Made for **Game Over 2026: The Final Boss Fight**.
 
@@ -14,6 +14,7 @@ Play it in Decentraland at `fightnight.dcl.eth`: <https://decentraland.org/jump/
 4. **Pick the strike for the distance**: heavy up close, punch in the middle, kick from further out.
 5. **Knock him down twice, then finish him** before the three-minute clock runs out.
 6. **Come back.** Every win raises him one level, up to level 10.
+7. **Win and drive off.** The crowd celebrates, you and your friend run for the lift and the truck takes off into the night. **FIGHT LEVEL 2** (`E`) takes you straight back to the circle for the next level.
 
 Punching at the wrong time gets you hit back and drains your stamina, so mashing loses. Watch him, wait for the opening, strike.
 
@@ -52,10 +53,10 @@ A loss ends with one tip, chosen from how you were beaten. Walking off the islan
 ## Ringside
 
 - A **burger** restores health and an **energy drink** refills stamina. They land on the floor when you are low, a few times per bout.
-- One visitor fights at a time. The others wait in the queue and watch. If others are waiting, the fighter goes to the back of the line after the bout; if nobody is, they can fight again at once. When your turn comes, step into the circle within ten seconds.
+- One visitor fights at a time. The others wait in the queue and watch, and the circle stays closed to them until the fight ends. If others are waiting, the fighter goes to the back of the line after the bout; if nobody is, they can fight again at once. When your turn comes, step into the circle within ten seconds.
 - **Watching.** Spectators see the whole fight: every punch, block, hit and knockdown, with ringside calls under the scoreboard. Desktop watchers keep a free camera; touch watchers get a side view of the circle.
 - **The crowd.** While you watch, cheer the fight on with **CHEER**, **BOO**, **APPLAUD** and **CELEBRATE** (keys `1` to `4`, or the on-screen buttons). Each reaction shows above the one who made it. When two visitors react together the whole crowd joins in.
-- The sound menu turns the crowd and the music on or off and replays the intro.
+- The sound menu turns the crowd, the music and the sound effects on or off and replays the intro.
 
 ## Leaderboard
 
@@ -74,9 +75,10 @@ The scene runs in Decentraland Explorer. `npm run check` runs the input guards, 
 
 - Design, code, models and animation: SWISSVERSE.
 - The Landlord, the crowd and the bare fists and feet derive from the Decentraland [avatar-assets](https://github.com/decentraland/avatar-assets) (Apache 2.0). See `models/boss/ATTRIBUTION.txt` and `models/scrap/bare-foot/ATTRIBUTION.txt`. The intro driver wears Decentraland base-avatar wearables.
-- Fight and fall animations: [Quaternius](https://quaternius.com) Universal Animation Library and Mesh2Motion contributors, CC0 1.0, retargeted to the Decentraland avatar.
+- Fight, fall and run animations: [Quaternius](https://quaternius.com) Universal Animation Library and Mesh2Motion contributors, CC0 1.0, retargeted to the Decentraland avatar.
 - The Landlord's impact and effort vocals use edits of [Hurt Sound Effects](https://opengameart.org/content/hurt-sound-effects) by EZduzziteh (CC0).
-- The driver's dialogue, the music, the crowd and most sound effects were generated with ElevenLabs. The night cricket, the barrel fire, the island thud, the chest beats and the howls are synthesized.
+- The driver's dialogue, the music, the crowd and most sound effects were generated with ElevenLabs. The night cricket, the island thud, the chest beats and the howls are synthesized.
+- The drive-away song, *Locked In*, was made by SWISSVERSE with Suno.
 - The intro truck and its motor sound come from SWISSVERSE's WorldTrack, restyled.
 - Typeface: Anton by The Anton Project Authors, SIL Open Font License. See `fonts/OFL-anton.txt`.
 

@@ -92,7 +92,7 @@ function refreshAvatarHide(): void {
   }
   const excludeIds = [...visible].sort()
   const here = [...new Set(knownPlayers().map(normalizePlayerId))].sort().join(',')
-  const key = `${shape.centre.x},${shape.centre.z},${shape.size.x},${shape.size.z}|${excludeIds.join(',')}|${here}`
+  const key = `${hideOthers ? 'solo' : 'shared'}|${shape.centre.x},${shape.centre.z},${shape.size.x},${shape.size.z}|${excludeIds.join(',')}|${here}`
   if (box !== null && key === boxKey) return
   boxKey = key
   sinceWriteS = 0
@@ -101,7 +101,7 @@ function refreshAvatarHide(): void {
   AvatarModifierArea.createOrReplace(box, {
     area: { ...shape.size },
     excludeIds,
-    modifiers: [AvatarModifierType.AMT_HIDE_AVATARS]
+    modifiers: hideOthers ? [AvatarModifierType.AMT_HIDE_AVATARS, AvatarModifierType.AMT_HIDE_NAMETAGS] : [AvatarModifierType.AMT_HIDE_AVATARS]
   })
 }
 

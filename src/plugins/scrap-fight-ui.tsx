@@ -646,7 +646,7 @@ export function ScrapFightRoot() {
       ) : null}
 
       <UiEntity
-        uiTransform={{ positionType: 'absolute', position: touch ? { top: 108, right: 16 } : { bottom: 26, right: 26 },
+        uiTransform={{ positionType: 'absolute', position: touch ? { bottom: 16, right: 16 } : { bottom: 26, right: 26 },
           width: touch ? 132 : px(132), height: touch ? 44 : px(34), justifyContent: 'center', alignItems: 'center', pointerFilter: 'block' }}
         uiBackground={touch ? buttonBg() : undefined}
         onMouseDown={scrapUiQuit}

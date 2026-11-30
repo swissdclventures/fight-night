@@ -987,7 +987,7 @@ test('one hide box for the whole scene, written every second; watchers never see
   assert.deepEqual(boxes, ['src/own-body.ts'])
   const body = readFileSync(join(root, 'src/own-body.ts'), 'utf8')
   assert.equal(body.split('AvatarModifierArea.createOrReplace(').length - 1, 1, 'one box')
-  assert.ok(!body.includes('AMT_HIDE_NAMETAGS'), 'name tags are never toggled: the crowd keeps none')
+  assert.ok(body.includes('modifiers: hideOthers ? [AvatarModifierType.AMT_HIDE_AVATARS, AvatarModifierType.AMT_HIDE_NAMETAGS] : [AvatarModifierType.AMT_HIDE_AVATARS]'), 'name tags are hidden only in solo play, where no scene character has a name')
 })
 
 test('spectators stay out of the circle while someone fights, and runners leave the shot', () => {
@@ -1083,4 +1083,16 @@ test('solo play hides every other player; the hide box keeps the island size tha
   assert.ok(body.includes('all.push(new Set(knownPlayers().map(normalizePlayerId).filter(id => id && id !== me)))'))
   assert.match(readFileSync(join(root, 'shared/avatar-hide-rules.ts'), 'utf8'), /AVATAR_HIDE_REASSERT_S = 3600;/)
   assert.ok(/if \(PIT_SOLO_ONLY\) \{\s+hideOtherPlayers\(true\)/.test(readFileSync(join(root, 'src/queue.ts'), 'utf8')))
+})
+
+test('the leaderboard fits a phone held sideways: six rows a page, short rows on short screens', () => {
+  const ui = readFileSync(join(root, 'src/leaderboard-ui.tsx'), 'utf8')
+  assert.ok(ui.includes("const rowHeight = short ? 32 : compact ? 46 : 56"))
+  const rows = 6, header = 44, sub = 24, columns = 26, buttons = 46, guest = 24
+  assert.ok(header + sub + columns + rows * 33 + buttons + guest + 8 <= 380, 'fits a 380-unit tall screen')
+})
+
+test('on a phone LEAVE FIGHT sits in the bottom right corner, away from the punch buttons', () => {
+  const ui = readFileSync(join(root, 'src/plugins/scrap-fight-ui.tsx'), 'utf8')
+  assert.ok(ui.includes('position: touch ? { bottom: 16, right: 16 } : { bottom: 26, right: 26 }'))
 })

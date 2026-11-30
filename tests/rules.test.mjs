@@ -888,3 +888,32 @@ test('a win ends with the drive away: the boss stays down in the arena shot and 
   assert.ok(ui.includes("chooseAfterDriveAway('fight')") && ui.includes("chooseAfterDriveAway('pit')"))
   assert.ok(ui.includes('if (consumeDriveAwayFight()) nextFightUntil = now + NEXT_FIGHT_WAIT_MS'))
 })
+
+test('the crowd dresses after the driver, the song sets the length of the ending and the road fits the world', () => {
+  assert.ok(npcLoad.backgroundMayDress(0, 0, true))
+  assert.ok(!npcLoad.backgroundMayDress(1_000, 0, false))
+  assert.ok(npcLoad.backgroundMayDress(npcLoad.BACKGROUND_WAIT_MAX_MS, 0, false))
+  const crowd = readFileSync(join(root, 'src/crowd.ts'), 'utf8')
+  assert.ok(crowd.includes('createBackgroundNpcAvatar(entity, {'), 'spectators are background people')
+  const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
+  assert.ok(/!holdDriverSeat\(active, Date\.now\(\)\)\) return\s+openBackgroundAvatars\(\)/.test(drive), 'the crowd dresses once the drive rolls')
+  assert.ok(Number(drive.match(/const DRIVER_IN_WORLD_MS = ([\d_]+)/)[1].replace(/_/g, '')) >= 4_000)
+  const songMs = Number(drive.match(/export const DRIVE_SONG_MS = ([\d_]+)/)[1].replace(/_/g, ''))
+  const songBytes = readFileSync(join(root, 'sounds/pit/drive-away-song.mp3')).length
+  assert.ok(Math.abs(songBytes * 8 / 160 - songMs) < 1_500, `song ${songBytes * 8 / 160} ms vs ${songMs} ms`)
+  const loop = Number(drive.match(/const ROAD_LOOP_LENGTH = (\d+)/)[1])
+  const start = Number(drive.match(/const ROAD_LOOP_START = (\d+)/)[1])
+  const parcels = JSON.parse(readFileSync(join(root, 'scene.json'), 'utf8')).scene.parcels
+  const layout = readFileSync(join(root, 'src/layout.ts'), 'utf8')
+  assert.ok(layout.includes('export const STREET = { x: SPAWN.x - 2.76, y: 8, truckZ: SPAWN.z - 16.3'), 'the lift stands under the arrival point')
+  for (const column of [2, 3]) {
+    const north = Math.max(...parcels.filter(p => p.startsWith(`${column},`)).map(p => Number(p.split(',')[1])))
+    assert.ok(start + loop <= (north + 1) * 16, 'the road ends inside the world')
+  }
+  assert.match(drive, /const SWERVE_M = 3\b/, 'the truck swerves past the building')
+  assert.ok(drive.includes('truck.position.x = ROAD_X - SWERVE_M * ease(travel / SWERVE_RUN_M)'))
+  const props = readFileSync(join(root, 'src/arena-props.ts'), 'utf8')
+  assert.ok(props.includes('overStreet ? deckY - thickness - .4 - STREET.clearTopY'), 'hanging rocks stay above the street')
+  const ui = readFileSync(join(root, 'src/ui.tsx'), 'utf8')
+  assert.ok(ui.includes('const width = Math.max(screenWidth, Math.round(screenHeight * 16 / 9))'), 'the arrival card fills the screen')
+})

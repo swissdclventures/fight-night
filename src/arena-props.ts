@@ -1,6 +1,6 @@
 import { engine, Material, MaterialTransparencyMode, MeshRenderer, Transform } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { CENTRE_X, CENTRE_Z, FIGHT_FLOOR_Y } from './layout'
+import { CENTRE_X, CENTRE_Z, FIGHT_FLOOR_Y, STREET } from './layout'
 
 type Spot = { x: number; z: number }
 
@@ -105,7 +105,7 @@ export function scatterLitter(): void {
 }
 
 const SCENE_MIN = { x: .4, z: .4 }
-const SCENE_MAX = { x: 111.6, z: 79.6 }
+const SCENE_MAX = { x: 111.6, z: 111.6 }
 
 function insideScene(x: number, z: number, reach: number): boolean {
   return x - reach >= SCENE_MIN.x && x + reach <= SCENE_MAX.x && z - reach >= SCENE_MIN.z && z + reach <= SCENE_MAX.z
@@ -143,9 +143,11 @@ export function islandRocks(edgeRadius: number, deckY: number, thickness: number
   for (let i = 0; i < 11; i += 1) {
     const angle = random() * Math.PI * 2
     const radius = random() * edgeRadius * .72
-    const length = 4 + random() * 7
     const wide = 4 + random() * 6
-    rock(CENTRE_X + Math.cos(angle) * radius, deckY - thickness - .4 - length / 2, CENTRE_Z + Math.sin(angle) * radius,
+    const x = CENTRE_X + Math.cos(angle) * radius
+    const overStreet = Math.abs(x - STREET.x) < STREET.halfWidth + wide / 2
+    const length = Math.min(4 + random() * 7, overStreet ? deckY - thickness - .4 - STREET.clearTopY : Infinity)
+    rock(x, deckY - thickness - .4 - length / 2, CENTRE_Z + Math.sin(angle) * radius,
       Vector3.create(wide, length, wide * (.7 + random() * .3)), Quaternion.fromEulerDegrees(random() * 14 - 7, random() * 360, random() * 14 - 7), true)
   }
 }

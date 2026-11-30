@@ -126,7 +126,7 @@ if (!/standInShownGap\(/.test(proxyFile)) fail('src/fighter-proxy.ts: watchers m
 for (const [name, source] of text) {
   if (name === 'src/npc-avatar.ts') continue
   const made = count(source, 'createNpcAvatar(') + count(source, 'redressNpcAvatar(') +
-    count(source, 'stageNpcAvatar(') - count(source, "from './npc-avatar'")
+    count(source, 'stageNpcAvatar(') + count(source, 'createBackgroundNpcAvatar(')
   if (made > 0 && count(source, 'npcAvatarId(') < 1) {
     fail(`${name}: every scene avatar needs id: npcAvatarId(...).`)
   }

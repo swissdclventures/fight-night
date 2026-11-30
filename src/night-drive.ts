@@ -6,19 +6,21 @@ import {
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { getSceneInformation } from '~system/Runtime'
 import { npcAvatarId } from '@shared/stand-in'
-import { CENTRE_X, CENTRE_Z, CIRCLE_RADIUS_M, FIGHT_FLOOR_Y, SPAWN } from './layout'
+import { CENTRE_X, CENTRE_Z, CIRCLE_RADIUS_M, FIGHT_FLOOR_Y, SPAWN, STREET } from './layout'
 import { LANDLORD_LEVELS } from '@shared/pit-boss'
 import { musicSwitchOn, setNightDriveAudio, soundEnabled } from './fight-night-sound'
-import { createNpcAvatar, hideNpcAvatar, npcAvatarReady, showNpcAvatar, stageNpcAvatar } from './npc-avatar'
+import { createNpcAvatar, hideNpcAvatar, npcAvatarReady, openBackgroundAvatars, showNpcAvatar, stageNpcAvatar } from './npc-avatar'
 import { hideOwnBody } from './own-body'
 
-const ROAD_X = 17
-const ROAD_Y = 8
+const ROAD_X = STREET.x
+const ROAD_Y = STREET.y
 const HALL_FLOOR_Y = ROAD_Y + .055
-const TRUCK_Z = 7.5
+const TRUCK_Z = STREET.truckZ
 const DRIVE_DISTANCE = 74.5
 const ROAD_LOOP_START = 3
-const ROAD_LOOP_LENGTH = 100
+const ROAD_LOOP_LENGTH = 248
+const ROAD_END_Z = ROAD_LOOP_START + ROAD_LOOP_LENGTH
+const LAMP_X = 4.1
 const PARK_AT = 14.7
 const EXIT_AT = 16.22
 const WALK_AT = 19.45
@@ -53,6 +55,8 @@ const SEAT_FILE_WAIT_MS = 7_000
 const SEAT_SETTLE_MS = 1_400
 const MAX_SEAT_WAIT_MS = 14_000
 const EMOTE_LIST_WAIT_MS = 3_000
+const DRIVER_IN_WORLD_MS = 5_000
+const SEAT_RECUE_MS = 2_500
 const MAX_HULL_WAIT_MS = 8_500
 const SEAT_POSE_REFRESH_MS = 27_000
 const SEAT_LOCK_MS = 60 * 60 * 1_000
@@ -195,7 +199,7 @@ function holdDriverSeat(drive: NightDrive, now: number): boolean {
     drive.seatCueAt = now
     drive.seatRetried = true
   }
-  if (drive.seatRetried && now - drive.seatCueAt >= SEAT_POSE_REFRESH_MS) {
+  if (drive.seatRetried && now - drive.seatCueAt >= (drive.time > 0 ? SEAT_POSE_REFRESH_MS : SEAT_RECUE_MS)) {
     playEmote(stage.friend, SIT)
     drive.seatCueAt = now
   }
@@ -204,7 +208,7 @@ function holdDriverSeat(drive: NightDrive, now: number): boolean {
   if (Vector3.distance(transform.position, driverSeat) > .02) transform.position = driverSeat
   if (drive.time > 0) return true
   if (waited >= MAX_SEAT_WAIT_MS) return true
-  return drive.seatRetried && now - drive.seatCueAt >= SEAT_SETTLE_MS && npcAvatarReady(stage.friend, now) && (
+  return drive.seatRetried && waited >= DRIVER_IN_WORLD_MS && now - drive.seatCueAt >= SEAT_SETTLE_MS && npcAvatarReady(stage.friend, now) && (
     GltfContainerLoadingState.getOrNull(stage.hull)?.currentState === LoadingState.FINISHED ||
     waited >= MAX_HULL_WAIT_MS
   )
@@ -334,28 +338,32 @@ function createStage() {
   const asphalt = Color4.create(.145, .16, .19, 1)
   const concrete = Color4.create(.31, .27, .235, 1)
   const reflectors = Color4.create(.49, .47, .36, 1)
-  box(point(ROAD_X, ROAD_Y - .16, 53), point(11, .32, 102), asphalt, true)
-  box(point(ROAD_X + 4.8, ROAD_Y - .059, 53), point(4.6, .13, 102), Color4.create(.205, .181, .15, 1), true)
-  box(point(ROAD_X - 8, ROAD_Y - .31, 53), point(5.1, .50, 102), black)
-  box(point(ROAD_X - 10.8, ROAD_Y + 1.34, 53), point(.5, 3.0, 102), black)
-  box(point(ROAD_X + 8.6, ROAD_Y + 1.34, 53), point(.5, 3.0, 102), black)
+  const roadMid = (2 + ROAD_END_Z) / 2
+  const roadLength = ROAD_END_Z - 2
+  box(point(ROAD_X, ROAD_Y - .16, roadMid), point(11, .32, roadLength), asphalt, true)
+  box(point(ROAD_X + 4.8, ROAD_Y - .059, roadMid), point(4.6, .13, roadLength), Color4.create(.205, .181, .15, 1), true)
+  box(point(ROAD_X - 8, ROAD_Y - .31, roadMid), point(5.1, .50, roadLength), black)
+  box(point(ROAD_X - 10.8, ROAD_Y + 1.34, roadMid), point(.5, 3.0, roadLength), black)
+  box(point(ROAD_X + 8.6, ROAD_Y + 1.34, roadMid), point(.5, 3.0, roadLength), black)
   const roadMarks: { id: Entity; start: number }[] = []
-  for (let z = 7; z < 101; z += 5.6) {
+  for (let z = 7; z < ROAD_END_Z - 2; z += 5.6) {
     const mark = entity(point(0, 0, z))
     box(point(ROAD_X - 1.65, ROAD_Y + .009, 0), point(.11, .014, 1.55), reflectors, true, mark)
     box(point(ROAD_X + 4.3, ROAD_Y + .026, 0), point(.09, .018, .25), reflectors, true, mark)
     roadMarks.push({ id: mark, start: z })
   }
-  box(point(ROAD_X + 2.27, ROAD_Y + .013, 52), point(.064, .012, 90), Color4.create(.37, .35, .26, 1), true)
+  box(point(ROAD_X + 2.27, ROAD_Y + .013, roadMid), point(.064, .012, roadLength - 10), Color4.create(.37, .35, .26, 1), true)
   const pool = Color3.create(1, .78, .47)
-  const streetLamps = [14, 26, 38, 50, 62, 74, 86, 97].map(z => {
+  const lampAt: number[] = []
+  for (let z = 14; z < ROAD_END_Z - 4; z += 12) lampAt.push(z)
+  const streetLamps = lampAt.map(z => {
     const post = entity(point(0, 0, z))
-    box(point(ROAD_X - 3.7, ROAD_Y + 2.25, 0), point(.075, 4.5, .075), black, false, post)
-    box(point(ROAD_X - 3.1, ROAD_Y + 4.4, 0), point(1.25, .08, .08), black, false, post)
-    box(point(ROAD_X - 2.5, ROAD_Y + 4.34, 0), point(.34, .045, .23), Color4.create(.70, .44, .20, 1), true, post)
+    box(point(ROAD_X - LAMP_X - 1.2, ROAD_Y + 2.25, 0), point(.075, 4.5, .075), black, false, post)
+    box(point(ROAD_X - LAMP_X - .6, ROAD_Y + 4.4, 0), point(1.25, .08, .08), black, false, post)
+    box(point(ROAD_X - LAMP_X, ROAD_Y + 4.34, 0), point(.34, .045, .23), Color4.create(.70, .44, .20, 1), true, post)
     return { id: post, start: z }
   })
-  const roadPool = lamp(point(ROAD_X - 2.5, ROAD_Y + 4.17, streetLamps[0].start), pool, 3000, 13)
+  const roadPool = lamp(point(ROAD_X - LAMP_X, ROAD_Y + 4.17, streetLamps[0].start), pool, 3000, 13)
   const roadsideEntrance = entity(point(0, 0, DRIVE_DISTANCE))
   for (const side of [-1, 1]) {
     box(point(DOOR_X + side * 2.57, ROAD_Y + 1.43, DOOR_Z), point(3.12, 2.86, .3), concrete, false, roadsideEntrance)
@@ -656,7 +664,8 @@ function animate(stage: Stage, time: number, previous: number): void {
 
 const SPRINT = 'emotes/fn_sprint_emote.glb'
 export const DRIVE_SONG = 'sounds/pit/drive-away-song.mp3'
-export const DRIVE_SONG_MS = 62_000
+export const DRIVE_SONG_MS = 149_500
+const OUT_SONG_AT = .2
 export const DRIVE_AWAY_ARENA_MS = 4_500
 const takeoffSound = 'truck-takeoff.mp3'
 const doorsSound = 'truck-doors.mp3'
@@ -668,7 +677,10 @@ const OUT_LIFT_END = 7.9
 const OUT_STREET_RUN = 8.2
 const OUT_STREET_END = 11.4
 const OUT_TAKEOFF = 12.3
-const OUT_END = OUT_TAKEOFF + DRIVE_SONG_MS / 1000
+const OUT_END = OUT_SONG_AT + DRIVE_SONG_MS / 1000
+const SWERVE_M = 3
+const SWERVE_RUN_M = 7
+const TRUCK_RUN_M = ROAD_END_Z - TRUCK_Z - 4
 const OUT_FADE_S = 2.2
 const OUT_TITLE_AT = 6.5
 const OUT_SUB_AT = 8.6
@@ -705,8 +717,10 @@ const streetMate = point(DOOR_X + .3, HALL_FLOOR_Y, DOOR_Z + 1.3)
 const passengerDoor = point(ROAD_X + 1.6, ROAD_Y, TRUCK_Z - .1)
 const truckCorner = point(ROAD_X - 1.75, ROAD_Y, TRUCK_Z + 3.4)
 const chaseEye = point(ROAD_X + .9, ROAD_Y + .8, TRUCK_Z - 6.4)
-const craneEye = point(ROAD_X + 7, FIGHT_FLOOR_Y + 4, TRUCK_Z + 2)
-const islandLook = point(CENTRE_X - 4, FIGHT_FLOOR_Y + 1, CENTRE_Z)
+const craneEye = point(ROAD_X - 28, ROAD_Y + 9, TRUCK_Z - 14)
+const islandLook = point(ROAD_X + 2, ROAD_Y + 7, CENTRE_Z - 4)
+const pitEye = point(CENTRE_X - 16, FIGHT_FLOOR_Y + 6, CENTRE_Z - 22)
+const pitLook = point(CENTRE_X, FIGHT_FLOOR_Y + 1.2, CENTRE_Z)
 
 function aim(eye: Vector3, target: Vector3): Quaternion {
   const dx = target.x - eye.x
@@ -876,8 +890,10 @@ function animateDeparture(drive: Departure, time: number, previous: number): voi
     if (previous === 0) {
       showNpcAvatar(drive.cast.get('arena-hero')!)
       showNpcAvatar(drive.cast.get('arena-mate')!)
-      if (soundEnabled('crowd')) playPit(drive.crowd, 'sounds/pit/crowd-wild.mp3', .7)
+      if (soundEnabled('crowd')) playPit(drive.crowd, 'sounds/pit/crowd-wild.mp3', .55)
+      setNightDriveAudio(true)
     }
+    if (crossed(OUT_SONG_AT) && musicSwitchOn()) playPit(drive.song, DRIVE_SONG, .9)
     const drift = ease(time / OUT_ARENA_END)
     eye.position = point(arenaEye.x, arenaEye.y - .08 * drift, arenaEye.z - .35 * drift)
     eye.rotation = aim(eye.position, point(CENTRE_X - .1, FIGHT_FLOOR_Y + 1.15 - .25 * drift, CENTRE_Z - 2.5))
@@ -890,7 +906,6 @@ function animateDeparture(drive: Departure, time: number, previous: number): voi
       dropCast(drive, 'arena-mate')
       const crowd = AudioSource.getMutableOrNull(drive.crowd)
       if (crowd) crowd.playing = false
-      setNightDriveAudio(true)
       showNpcAvatar(drive.cast.get('lift-hero')!)
       showNpcAvatar(drive.cast.get('lift-mate')!)
       playEmote(drive.cast.get('lift-hero')!, 'emotes/tired_hunched_emote.glb')
@@ -941,10 +956,7 @@ function animateDeparture(drive: Departure, time: number, previous: number): voi
     if (!AudioSource.getOrNull(stage.motor)?.playing) play(stage.motor, truckMotor, .26, true)
   }
   const since = time - OUT_TAKEOFF
-  if (crossed(OUT_TAKEOFF)) {
-    play(stage.voice, takeoffSound, .95)
-    if (musicSwitchOn()) playPit(drive.song, DRIVE_SONG, .9)
-  }
+  if (crossed(OUT_TAKEOFF)) play(stage.voice, takeoffSound, .95)
   const motor = AudioSource.getMutableOrNull(stage.motor)
   if (motor?.playing) {
     motor.pitch = .9 + .5 * ease(since / 1.2)
@@ -952,23 +964,27 @@ function animateDeparture(drive: Departure, time: number, previous: number): voi
     if (since > 2.2) motor.playing = false
   }
   const travel = truckTravel(since)
-  if (travel < 95) {
+  if (travel < TRUCK_RUN_M) {
     const truck = Transform.getMutable(stage.truck)
+    const bend = clamp(travel / SWERVE_RUN_M)
+    const slope = SWERVE_M * 6 * bend * (1 - bend) / SWERVE_RUN_M
     truck.position.z = TRUCK_Z + travel
+    truck.position.x = ROAD_X - SWERVE_M * ease(travel / SWERVE_RUN_M)
     const lift = since > 0 ? -3.2 * Math.exp(-since * 1.6) * Math.min(1, since * 9) : 0
-    truck.rotation = Quaternion.fromEulerDegrees(lift, 0, 0)
+    truck.rotation = Quaternion.fromEulerDegrees(lift, Math.atan2(-slope, 1) * 180 / Math.PI, 0)
     for (const { id, side } of stage.wheels) {
       const roll = Quaternion.fromEulerDegrees(travel / .56 * (180 / Math.PI) * side, 0, 0)
       Transform.getMutable(id).rotation = Quaternion.multiply(yaw(side < 0 ? 180 : 0), roll)
     }
   }
   const look = ease(since / 3)
-  const crane = ease((since - 5) / 16)
-  const roadAhead = point(ROAD_X + .2 - .2 * look, ROAD_Y + 1.25 + .35 * look, TRUCK_Z + 8 + 55 * look)
+  const crane = ease((since - 7) / 16)
+  const home = ease((since - 26) / Math.max(20, OUT_END - OUT_TAKEOFF - 34))
+  const roadAhead = point(ROAD_X - 1.5 * look, ROAD_Y + 1.25 + .35 * look, TRUCK_Z + 8 + 90 * look)
   const shake = since > 0 && since < 1.6 ? .02 * Math.sin(since * 60) * (1 - since / 1.6) : 0
-  eye.position = Vector3.lerp(chaseEye, craneEye, crane)
+  eye.position = Vector3.lerp(Vector3.lerp(chaseEye, craneEye, crane), pitEye, home)
   eye.position.y += shake
-  eye.rotation = aim(eye.position, Vector3.lerp(roadAhead, islandLook, crane))
+  eye.rotation = aim(eye.position, Vector3.lerp(Vector3.lerp(roadAhead, islandLook, crane), pitLook, home))
 }
 
 function departureView(drive: Departure) {
@@ -1006,6 +1022,7 @@ function tickDeparture(dt: number): void {
     const hum = AudioSource.getMutableOrNull(drive.stage.doors[0])
     if (hum) hum.playing = false
     setNightDriveAudio(true)
+    if (musicSwitchOn() && !AudioSource.getOrNull(drive.song)?.playing) playPit(drive.song, DRIVE_SONG, .9)
     const from = drive.skipTo - .001
     drive.time = from
     drive.skipTo = 0
@@ -1043,6 +1060,7 @@ export function startNightDrive(): void {
     if (!active) {
       if (!autoEntry) {
         dropEarlyDriver()
+        openBackgroundAvatars()
         return
       }
       const player = Transform.getOrNull(engine.PlayerEntity)?.position
@@ -1080,6 +1098,7 @@ export function startNightDrive(): void {
       return
     }
     if (active.time < EXIT_AT && !holdDriverSeat(active, Date.now())) return
+    openBackgroundAvatars()
     const previous = active.time
     active.time += dt
     if (previous < CUT_AT && active.time >= CUT_AT) {

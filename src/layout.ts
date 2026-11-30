@@ -12,6 +12,7 @@ export function insideFightCircle(position: { x: number; y: number; z: number })
 }
 
 export const SPAWN = { x: 56, y: DECK_Y + 0.3, z: 39 }
+export const STREET = { x: SPAWN.x - 2.76, y: 8, truckZ: SPAWN.z - 16.3, halfWidth: 11, clearTopY: 14 }
 export const BOSS_MARK = { x: CENTRE_X, y: DECK_Y, z: CENTRE_Z + 1.4 }
 export const PLAYER_MARK = { x: CENTRE_X, y: DECK_Y, z: CENTRE_Z - 1.0 }
 

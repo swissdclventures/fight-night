@@ -300,7 +300,7 @@ function arrivalCard() {
   const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
   const screenWidth = canvas?.width || 1280
   const screenHeight = canvas?.height || 720
-  const width = Math.min(screenWidth, Math.round(screenHeight * 16 / 9))
+  const width = Math.max(screenWidth, Math.round(screenHeight * 16 / 9))
   const height = Math.round(width * 9 / 16)
   return (
     <UiEntity key="arrival-card" uiTransform={{

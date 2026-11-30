@@ -1,6 +1,7 @@
 import { AvatarBase, engine, PlayerIdentityData } from '@dcl/sdk/ecs'
 import { MessageBus } from '@dcl/sdk/message-bus'
 import { signedFetch } from '~system/SignedFetch'
+import { hideOtherPlayers } from './own-body'
 import { applyQueueAction, emptyQueue, PIT_SOLO_ONLY, pitTurnExpired, removeUnavailable, type PitQueue, type QueueAction } from '@shared/pit-queue'
 import { parseQueueAction, validQueue } from '@shared/queue-room'
 
@@ -176,6 +177,7 @@ function tick(): void {
 
 export function startQueue(): void {
   if (PIT_SOLO_ONLY) {
+    hideOtherPlayers(true)
     engine.addSystem(tick)
     return
   }

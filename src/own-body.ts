@@ -1,6 +1,7 @@
 import { AvatarModifierArea, AvatarModifierType, AvatarShape, engine, Entity, PlayerIdentityData, Transform } from '@dcl/sdk/ecs'
 import { getConnectedPlayers } from '~system/Players'
 import { getSceneInformation } from '~system/Runtime'
+import { CENTRE_X, CENTRE_Z, PLOT_M } from './layout'
 import {
   AVATAR_HIDE_CONNECTED_POLL_S,
   AVATAR_HIDE_REASSERT_S,
@@ -13,6 +14,7 @@ import {
 } from '@shared/avatar-hide-rules'
 
 const selfOwners = new Set<string>()
+let hideOthers = false
 let otherTarget = ''
 let box: Entity | null = null
 let boxKey = ''
@@ -32,6 +34,13 @@ export function hideAvatarOf(id: string | null): void {
   refreshAvatarHide()
 }
 
+export function hideOtherPlayers(on: boolean): void {
+  if (on === hideOthers) return
+  hideOthers = on
+  start()
+  refreshAvatarHide()
+}
+
 export function hideOwnBody(owner: string, hidden: boolean): boolean {
   if (hidden === selfOwners.has(owner)) return true
   if (hidden) selfOwners.add(owner)
@@ -44,6 +53,10 @@ export function hideOwnBody(owner: string, hidden: boolean): boolean {
 function requests(): AvatarHideRequest[] {
   const all: AvatarHideRequest[] = []
   if (otherTarget) all.push(new Set([otherTarget]))
+  if (hideOthers) {
+    const me = normalizePlayerId(PlayerIdentityData.getOrNull(engine.PlayerEntity)?.address)
+    all.push(new Set(knownPlayers().map(normalizePlayerId).filter(id => id && id !== me)))
+  }
   if (selfOwners.size > 0) {
     const me = normalizePlayerId(PlayerIdentityData.getOrNull(engine.PlayerEntity)?.address)
     if (me) all.push(new Set([me]))
@@ -69,7 +82,7 @@ function refreshAvatarHide(): void {
     }
     return
   }
-  const shape = avatarHideBox(extent)
+  const shape = { centre: { x: CENTRE_X, y: 0, z: CENTRE_Z }, size: { x: PLOT_M, y: 800, z: PLOT_M } }
   const visible = new Set(plan.excludeIds)
   for (const [, avatar] of engine.getEntitiesWith(AvatarShape)) {
     if (avatar.id) {
@@ -124,7 +137,7 @@ function start(): void {
     }
     const step = Number.isFinite(dt) && dt > 0 ? dt : 0
     sinceConnectedS += step
-    if ((otherTarget || selfOwners.size > 0) && !connectedReading && sinceConnectedS >= AVATAR_HIDE_CONNECTED_POLL_S) {
+    if ((otherTarget || hideOthers || selfOwners.size > 0) && !connectedReading && sinceConnectedS >= AVATAR_HIDE_CONNECTED_POLL_S) {
       sinceConnectedS = 0
       void readConnected()
     }

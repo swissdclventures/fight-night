@@ -2,7 +2,7 @@ export const AVATAR_HIDE_PARCEL_M = 16;
 export const AVATAR_HIDE_HEIGHT_M = 800;
 export const AVATAR_HIDE_FALLBACK_HALF_M = 1024;
 export const AVATAR_HIDE_CONNECTED_POLL_S = 2;
-export const AVATAR_HIDE_REASSERT_S = 5;
+export const AVATAR_HIDE_REASSERT_S = 3600;
 
 export type SceneExtent = { minX: number; maxX: number; minZ: number; maxZ: number };
 

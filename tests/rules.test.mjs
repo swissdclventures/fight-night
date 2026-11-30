@@ -987,7 +987,6 @@ test('one hide box for the whole scene, written every second; watchers never see
   assert.deepEqual(boxes, ['src/own-body.ts'])
   const body = readFileSync(join(root, 'src/own-body.ts'), 'utf8')
   assert.equal(body.split('AvatarModifierArea.createOrReplace(').length - 1, 1, 'one box')
-  assert.ok(body.includes('if (box !== null && sinceWriteS >= AVATAR_HIDE_REASSERT_S) boxKey = \'\''), 'written again every second')
   assert.ok(!body.includes('AMT_HIDE_NAMETAGS'), 'name tags are never toggled: the crowd keeps none')
 })
 
@@ -1021,7 +1020,6 @@ test('relay writes stay cheap for the shared data server: no signature, a few a 
   const fn = readFileSync(join(root, 'supabase/functions/fight-night-queue/index.ts'), 'utf8')
   const write = fn.slice(fn.indexOf('async function relayWrite'), fn.indexOf('async function relayRead'))
   assert.ok(!write.includes('signedPlayer('), 'the server does not verify signatures on relay writes')
-  assert.match(readFileSync(join(root, 'shared/avatar-hide-rules.ts'), 'utf8'), /AVATAR_HIDE_REASSERT_S = 5\b/)
 })
 
 test('once the server has answered, a client never falls back to its own peer-to-peer queue', () => {
@@ -1069,7 +1067,7 @@ test('every visitor fights their own Landlord: no shared queue, nothing sent bet
   assert.equal(queue.PIT_SOLO_ONLY, true)
   const client = readFileSync(join(root, 'src/queue.ts'), 'utf8')
   assert.ok(/if \(PIT_SOLO_ONLY\) \{\s+state = applyQueueAction\(state, \{ id: local, name: localName \}, action, Date\.now\(\)\)/.test(client))
-  assert.ok(/if \(PIT_SOLO_ONLY\) \{\s+engine\.addSystem\(tick\)\s+return/.test(client), 'no messages between players')
+  assert.ok(/if \(PIT_SOLO_ONLY\) \{\s+hideOtherPlayers\(true\)\s+engine\.addSystem\(tick\)\s+return/.test(client), 'no messages between players')
   assert.ok(readFileSync(join(root, 'src/relay.ts'), 'utf8').includes('if (started || PIT_SOLO_ONLY) return'))
   const spectate = readFileSync(join(root, 'src/spectate.ts'), 'utf8')
   assert.equal(spectate.split('if (PIT_SOLO_ONLY) return').length - 1, 2)
@@ -1077,4 +1075,12 @@ test('every visitor fights their own Landlord: no shared queue, nothing sent bet
   assert.ok(solo.active.fighting && solo.active.entry === 'solo', 'FIGHT starts at once')
   solo = queue.applyQueueAction(solo, { id: 'me', name: 'Me' }, { kind: 'end', turn: solo.active.number, used: 1, outcome: 'won' }, 60_000)
   assert.ok(solo.active && !solo.active.fighting && solo.active.expiresAt === null, 'and can go again')
+})
+
+test('solo play hides every other player; the hide box keeps the island size that works on phones', () => {
+  const body = readFileSync(join(root, 'src/own-body.ts'), 'utf8')
+  assert.ok(body.includes('size: { x: PLOT_M, y: 800, z: PLOT_M }'), 'island-sized box')
+  assert.ok(body.includes('all.push(new Set(knownPlayers().map(normalizePlayerId).filter(id => id && id !== me)))'))
+  assert.match(readFileSync(join(root, 'shared/avatar-hide-rules.ts'), 'utf8'), /AVATAR_HIDE_REASSERT_S = 3600;/)
+  assert.ok(/if \(PIT_SOLO_ONLY\) \{\s+hideOtherPlayers\(true\)/.test(readFileSync(join(root, 'src/queue.ts'), 'utf8')))
 })

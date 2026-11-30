@@ -19,6 +19,8 @@ import {
   Material,
   MaterialTransparencyMode,
   MeshRenderer,
+  ParticleSystem,
+  PBParticleSystem_SimulationSpace,
   PointerEventType,
   PointerLock,
   TextShape,
@@ -122,7 +124,12 @@ import { playSweat } from "../pit-sweat";
 import { pitFootSource, playerFeminine } from "../pit-foot";
 import { BOSS_CHEST_HEIGHT, BOSS_INDEX, CENTRE_X, CENTRE_Z, DECK_Y, FIGHT_FLOOR_Y, PLAYER_MARK, insideFightCircle } from "../layout";
 import { FALL_COLLAPSE_CONTACT_MS, FLOOR_COLLAPSE_EMOTE } from "../fall-motion";
-import { floorDrinkInReach, nearestDrinkDrop, resortAllyPoint } from "../crowd";
+import { floorDrinkInReach, nearestDrinkDrop, resortAllyPoint, stirCrowd } from "../crowd";
+import { bossSpecialActive, stageBossSpecial } from "../boss";
+import {
+  CHARGE_HALF_WIDTH_M, LEAP_RADIUS_M, SLAM_RADIUS_M, SPECIAL_CALL, SPECIAL_FIRST_MS, nextSpecial, planSpecial, specialDamage, specialGapMs,
+  specialHits, type BossSpecial, type SpecialPlan,
+} from "@shared/pit-specials";
 import { makeDrinkView, poseDrinkView, type DrinkView } from "../pit-drinks";
 import { hideLastResortOffer, lastResortView, resetLastResort, tickLastResort } from "../last-resort";
 import { onActionKey } from "../action-keys";
@@ -288,7 +295,7 @@ let contactCall: { text: string; side: -1 | 0 | 1; at: number; block?: "perfect"
 let fightBeganAt = 0;
 let landedCount = 0;
 let hurtCount = 0;
-let lossCauses = { open: 0, big: 0, held: 0, missed: 0 };
+let lossCauses = { open: 0, big: 0, held: 0, missed: 0, special: 0 };
 let victoryStats = { seconds: 0, ms: 0, level: 1, hits: 0, drinks: 0, kicks: 0 };
 let bossLevel = 1;
 let victoryEncore = false;
@@ -554,12 +561,146 @@ function showHitPop(damage: number, kind: ScrapMoveKind | "ground", heavy: boole
   };
 }
 
+let specialPlan: SpecialPlan | null = null;
+let specialPrev: BossSpecial | null = null;
+let specialCount = 0;
+let specialResolved = false;
+let nextSpecialAt = 0;
+let specialMarker: Entity | null = null;
+let markerRadius = 0;
+
+export function scrapSpecialCall(nowMs: number): { text: string; touch: string } | null {
+  if (!specialPlan || nowMs < specialPlan.warnAt || nowMs >= specialPlan.impactAt || specialResolved) return null;
+  const call = SPECIAL_CALL[specialPlan.kind];
+  return { text: call.warn, touch: call.touch };
+}
+
+function scheduleSpecial(nowMs: number, delayMs: number): void {
+  nextSpecialAt = nowMs + delayMs;
+}
+
+function markDanger(at: { x: number; z: number } | null, radius: number): void {
+  if (at === null) {
+    if (specialMarker !== null && ParticleSystem.has(specialMarker)) ParticleSystem.getMutable(specialMarker).rate = 0;
+    return;
+  }
+  if (specialMarker === null) {
+    specialMarker = engine.addEntity();
+    Transform.create(specialMarker);
+    ParticleSystem.create(specialMarker, {
+      active: true, rate: 0, loop: true, billboard: true, texture: { src: "images/hit-glow.png" },
+      simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+      maxParticles: 90, lifetime: .9, gravity: -.15,
+      shape: ParticleSystem.Shape.Sphere({ radius: 1 }),
+      initialVelocitySpeed: { start: .05, end: .25 },
+      initialSize: { start: .09, end: .2 },
+      sizeOverTime: { start: 1, end: .3 },
+      initialColor: { start: Color4.create(1, .18, .05, .85), end: Color4.create(1, .45, .1, .7) },
+      colorOverTime: { start: Color4.White(), end: Color4.create(1, 1, 1, 0) },
+    });
+  }
+  Transform.getMutable(specialMarker).position = Vector3.create(at.x, FIGHT_FLOOR_Y + .08, at.z);
+  const particles = ParticleSystem.getMutable(specialMarker);
+  if (markerRadius !== radius) {
+    markerRadius = radius;
+    particles.shape = ParticleSystem.Shape.Sphere({ radius });
+  }
+  particles.rate = 34 * radius * radius;
+}
+
+function clearSpecial(): void {
+  specialPlan = null;
+  specialResolved = false;
+  markDanger(null, 0);
+}
+
+function landSpecialHit(kind: BossSpecial, nowMs: number, npc: ScrapFightActor): void {
+  if (!fight) return;
+  const damage = specialDamage(kind, landlordLevel(bossLevel).damage);
+  const yourHp = Math.max(0, fight.yourHp - damage);
+  fight = { ...fight, yourHp, hurtAtMs: nowMs, exposedUntilMs: 0 };
+  showHurtPop(damage, false);
+  yourDmgAt = nowMs;
+  hurtFlinchAt = Date.now();
+  hurtCount += 1;
+  lossCauses.special += 1;
+  contactCall = { text: SPECIAL_CALL[kind].hit, side: 0, at: nowMs };
+  shake(.42, 620, nowMs, "heavy");
+  lunge(-.6);
+  playImpact("heavy", 1);
+  const knock = scrapHitKnockSpec({ side: "received", charge: 1, turbo: true, heavy: true, score: 0 });
+  if (knock) executeScrapHitKnock(npc.x, npc.z, knock);
+  void triggerSceneEmote({ src: scrapEmoteBinding("hurt").ref, loop: false });
+  pushFx({ kind: "hurt", heavy: true });
+  if (yourHp <= 0) fight = { ...fight, outcome: "npc_win" };
+}
+
+function missSpecial(kind: BossSpecial, nowMs: number): void {
+  if (!fight) return;
+  fight = { ...fight, counterUntilMs: nowMs + 1_800 };
+  contactCall = { text: SPECIAL_CALL[kind].dodged, side: 0, at: nowMs };
+  hypeMeter = scrapHypeGain(hypeMeter, "dodge");
+  playSfx(SFX_WHOOSH, .9);
+  pushFx({ kind: "dodged", how: "dodge" });
+}
+
+function tickSpecial(nowMs: number, npc: ScrapFightActor): boolean {
+  if (!fight || fightNpcIndex !== BOSS_INDEX) return false;
+  const me = Transform.getOrNull(engine.PlayerEntity)?.position;
+  if (!me) return false;
+  if (specialPlan && (knockdownPlan || fight.outcome !== "pending")) {
+    clearSpecial();
+    scheduleSpecial(nowMs, 6_000);
+    return false;
+  }
+  if (!specialPlan) {
+    if (!nextSpecialAt || nowMs < nextSpecialAt || fight.outcome !== "pending" || knockdownPlan || drinking || introAt ||
+        nowMs < npcBreatherUntil || nowMs < fight.startedAtMs + 2_500 || bossSpecialActive()) return false;
+    const kind = nextSpecial(specialPrev, fight.seed + specialCount * 7);
+    specialCount += 1;
+    specialPrev = kind;
+    specialPlan = planSpecial(kind, nowMs, bossLevel, { x: npc.x, z: npc.z }, { x: me.x, z: me.z });
+    specialResolved = false;
+    stageBossSpecial(specialPlan);
+    npcBreatherUntil = specialPlan.endAt;
+    heavyTellUntil = 0;
+    upperTellUntil = 0;
+    stirCrowd("rally");
+  }
+  const plan = specialPlan;
+  if (plan.kind === "leap" && nowMs < plan.warnAt + (plan.impactAt - 650 - plan.warnAt) * .5) {
+    plan.target = { x: me.x, z: me.z };
+    plan.to = plan.target;
+  }
+  const marking = !specialResolved && nowMs < plan.impactAt && (plan.kind !== "leap" || nowMs >= plan.warnAt);
+  markDanger(marking && plan.kind !== "charge" ? plan.target : null, plan.kind === "slam" ? SLAM_RADIUS_M : LEAP_RADIUS_M);
+  if (!specialResolved) {
+    const runAt = plan.impactAt - Math.round(Math.hypot(plan.to.x - plan.from.x, plan.to.z - plan.from.z) / 7.5 * 1000);
+    if (plan.kind === "charge" && nowMs >= runAt && nowMs < plan.impactAt) {
+      if (Math.hypot(me.x - npc.x, me.z - npc.z) <= CHARGE_HALF_WIDTH_M + .15) {
+        specialResolved = true;
+        landSpecialHit(plan.kind, nowMs, npc);
+      }
+    } else if (nowMs >= plan.impactAt) {
+      specialResolved = true;
+      if (plan.kind !== "charge" && specialHits(plan, { x: me.x, z: me.z })) landSpecialHit(plan.kind, nowMs, npc);
+      else missSpecial(plan.kind, nowMs);
+    }
+  }
+  if (nowMs >= plan.endAt) {
+    clearSpecial();
+    scheduleSpecial(nowMs, specialGapMs(bossLevel) * (.85 + Math.random() * .3));
+  }
+  return true;
+}
+
 function lossTip(): string {
   const touch = scrapTouchControls();
   if (timedOut) return "TIP · PUNCH IN EVERY OPENING TO BEAT THE CLOCK";
-  const { open, big, held, missed } = lossCauses;
-  const worst = Math.max(open, big * 2, held * 2, missed);
+  const { open, big, held, missed, special } = lossCauses;
+  const worst = Math.max(open, big * 2, held * 2, missed, special * 3);
   if (worst === 0) return "TIP · BLOCK, THEN COUNTER";
+  if (worst === special * 3) return "TIP · WHEN HE ROARS FOR A SPECIAL MOVE, GET AWAY FROM HIM";
   if (worst === big * 2) return touch ? "TIP · HOLD BLOCK WHEN HE WINDS UP THE BIG SWING" : "TIP · HOLD SHIFT WHEN HE WINDS UP THE BIG SWING";
   if (worst === held * 2) return "TIP · LET GO OF BLOCK BETWEEN HIS PUNCHES";
   if (worst === missed) return "TIP · ONLY PUNCH ON COUNTER OR PUNCH NOW";
@@ -1904,7 +2045,11 @@ function startFight(
   fightBeganAt = Date.now();
   landedCount = 0;
   hurtCount = 0;
-  lossCauses = { open: 0, big: 0, held: 0, missed: 0 };
+  lossCauses = { open: 0, big: 0, held: 0, missed: 0, special: 0 };
+  clearSpecial();
+  specialPrev = null;
+  specialCount = 0;
+  scheduleSpecial(nowMs, SPECIAL_FIRST_MS);
   lastClockCall = 0;
   groundKicks = 0;
   groundDamage = 0;
@@ -2054,6 +2199,7 @@ function tickKnockdown(nowMs: number): void {
           startedAtMs: nowMs + 900, beatKey: null, resolvedSwingKey: null, punishAtMs: 0,
         };
         npcBreatherUntil = 0;
+        scheduleSpecial(nowMs, 7_000);
         pushFx({ kind: "enrage", phase });
         playCue("sounds/pit/phase-sting.mp3", .9);
         onContact(nowMs + 260, nowMs, () => playCue("sounds/pit/landlord-roar.mp3", 1));
@@ -2559,8 +2705,9 @@ function syncScrapFightUnsafe(input: {
     return;
   }
 
+  const specialLive = tickSpecial(input.nowMs, npc);
   const beat = scrapBeatAt(fight, input.nowMs, timing);
-  if (!beat.grace && beat.index === 0 && fight.beatKey !== `${beat.cycle}:0` &&
+  if (!specialLive && !beat.grace && beat.index === 0 && fight.beatKey !== `${beat.cycle}:0` &&
       scrapBreatherCycle(beat.cycle) && input.nowMs >= npcBreatherUntil) {
     const breakMs = fightEndsAt ? 1_480 : SCRAP_BREATHER_MS;
     npcBreatherUntil = input.nowMs + breakMs;

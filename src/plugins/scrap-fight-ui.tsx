@@ -12,6 +12,7 @@ import {
   scrapContactCall,
   scrapHitPop,
   scrapHurtPop,
+  scrapSpecialCall,
   scrapVictoryStats,
   scrapUiDodge,
   scrapUiBreakaway,
@@ -334,6 +335,8 @@ function introCardView(card: ScrapIntroCard, alpha: number, touch: boolean) {
       }}
     >
       <Label value={card.headline} fontSize={touch ? 52 : px(76)} color={white} uiTransform={{ height: touch ? 62 : px(90) }} />
+      <Label value="OWNS EVERY BUILDING ON THE BLOCK  ·  NEVER KNOCKED OUT" fontSize={touch ? 15 : px(22)}
+        color={Color4.create(.86, .1, .06, alpha)} uiTransform={{ height: touch ? 22 : px(30) }} />
     </UiEntity>
   )
 }
@@ -583,7 +586,8 @@ export function ScrapFightRoot() {
     )
   }
   const legendAlpha = scrapLegendAlpha(s.fightMs)
-  const call = s.heavyTell || s.upperTell ? '' : instructionText(s.instruction, touch)
+  const special = scrapSpecialCall(nowMs)
+  const call = s.heavyTell || s.upperTell || special ? '' : instructionText(s.instruction, touch)
   const punchCall = s.instruction === 'HIT NOW' || s.instruction === 'COUNTER'
   const callTint = s.instruction.startsWith('FOLLOW WITH') || s.instruction === 'GROUND KICK' || s.instruction === 'FINISH' ? UI.warn
     : punchCall ? GREEN : s.lockedOn ? RED : cueColor(s.cue)
@@ -593,7 +597,7 @@ export function ScrapFightRoot() {
     <UiEntity
       uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%', pointerFilter: 'none' }}
     >
-      {s.heavyTell ? (
+      {s.heavyTell || special ? (
         <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%',
           pointerFilter: 'none' }} uiBackground={{ color: Color4.create(.75, 0, 0, .1 + .1 * Math.abs(Math.sin(nowMs / 90))) }} />
       ) : null}
@@ -612,7 +616,9 @@ export function ScrapFightRoot() {
       {contactCallView(nowMs, touch)}
       {hitPopView(nowMs, touch)}
 
-      {s.heavyTell ? bigCall(touch ? 'BIG SWING · HOLD BLOCK' : 'BIG SWING  ·  HOLD SHIFT', Color4.create(0.82, 0.1, 0.07, 0.94), '40%',
+      {special ? bigCall(touch ? special.touch : special.text, Color4.create(0.82, 0.1, 0.07, 0.94), '40%',
+        Math.round((touch ? 36 : px(50)) * pulse), true) : null}
+      {s.heavyTell && !special ? bigCall(touch ? 'BIG SWING · HOLD BLOCK' : 'BIG SWING  ·  HOLD SHIFT', Color4.create(0.82, 0.1, 0.07, 0.94), '40%',
         Math.round((touch ? 40 : px(52)) * pulse), true) : null}
       {s.upperTell && !s.heavyTell ? bigCall(touch ? 'RELEASE BLOCK' : 'LET GO OF SHIFT', Color4.create(0.82, 0.14, 0.1, 0.94), '40%',
         Math.round((touch ? 34 : px(44)) * pulse), true) : null}

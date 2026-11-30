@@ -75,7 +75,8 @@ const subtitles = [
   [VOICE_AT, 3.16, 'Tonight’s the night.'],
   [3.16, 6.93, 'What the Landlord did back then was unforgivable.'],
   [6.93, 9.20, 'I’m still sorry about what happened.'],
-  [9.20, 13.65, 'He’s here. This is your shot. Let’s get it.']
+  [9.20, 13.65, 'He’s here. This is your shot. Let’s get it.'],
+  [27.55, 30.6, 'Upstairs: the Pit. He took the whole block. Nobody has ever put him down.']
 ] as const
 
 type Stage = ReturnType<typeof createStage>

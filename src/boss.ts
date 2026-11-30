@@ -17,6 +17,8 @@ import { LANDLORD_ARRIVAL_GAP_M, LANDLORD_BODY_RADIUS_M } from '@shared/pit-clos
 import { landlordHitReaction } from '@shared/pit-boss'
 import { stirCrowd } from './crowd'
 import { quakeIsland } from './arena'
+import { playWorldShockwave } from './shockwave'
+import type { SpecialPlan } from '@shared/pit-specials'
 import { attachLandlordVoice, landlordKicked, tickLandlordVoice } from './landlord-voice'
 
 const BODY = 'models/boss/landlord.glb'
@@ -376,8 +378,14 @@ export function presentBoss(frame: BossFrame, dt: number): void {
   const blend = Math.min(1, dt * 15)
   tf.position = Vector3.lerp(tf.position, Vector3.create(frame.x, frame.y, frame.z), blend)
   tf.rotation = Quaternion.slerp(tf.rotation, Quaternion.create(frame.qx, frame.qy, frame.qz, frame.qw), blend)
+  if (spectatorLandAt && Date.now() >= spectatorLandAt) {
+    spectatorLandAt = 0
+    quakeIsland(1.4)
+    playWorldShockwave(true, { x: frame.x, z: frame.z })
+  }
   if (picturedSequence !== frame.sequence && CLIPS.includes(frame.clip)) {
     picturedSequence = frame.sequence
+    if (frame.clip === 'land_three_point') spectatorLandAt = Date.now() + LANDING_CLIP_LEAD_MS
     if (/^settled_|^kneeling_tired$/.test(frame.clip) && !/^settled_|^kneeling_tired$/.test(clipNow)) quakeIsland(1)
     playClip(frame.clip, frame.loop)
     show.fallAt = /^(pit_fall_|settled_|kneel_drop|kneeling_tired)/.test(frame.clip) ? Date.now() : 0
@@ -720,10 +728,12 @@ export function applyBossFx(fxs: readonly ScrapFightFx[], nowMs: number): void {
       continue
     }
     if (fx.kind === 'ko') {
+      special = null
       startFinalFall(nowMs)
       continue
     }
     if (fx.kind === 'knockdown') {
+      special = null
       startFall(fx.style, nowMs, fx.getUpAtMs, fx.kneel)
       show.rushAfterRise = fx.resumeRush === true
       continue
@@ -755,6 +765,7 @@ export function applyBossFx(fxs: readonly ScrapFightFx[], nowMs: number): void {
       continue
     }
     if (fx.kind === 'landed') {
+      if (special) continue
       startRecoil(nowMs, fx.damage)
       endBreather()
       if (fx.tier === 'close') {
@@ -850,6 +861,125 @@ function tickLobby(nowMs: number, dt: number): void {
   idleLandingAt = gesture.landsAfter === undefined ? 0 : nowMs + gesture.landsAfter
 }
 
+const LANDING_CLIP_LEAD_MS = 350
+let special: { plan: SpecialPlan; step: string; landed: boolean } | null = null
+let spectatorLandAt = 0
+
+export function stageBossSpecial(plan: SpecialPlan): void {
+  if (boss === null || down()) return
+  endBreather()
+  tauntUntil = 0
+  recoil = null
+  special = { plan, step: '', landed: false }
+}
+
+export function bossSpecialActive(): boolean {
+  return special !== null
+}
+
+function stageStep(name: string, clip: string, loop = false): void {
+  if (!special || special.step === name) return
+  special.step = name
+  playClip(clip, loop)
+}
+
+function faceTowards(x: number, z: number): void {
+  if (boss === null) return
+  const tf = Transform.getMutable(boss)
+  const dx = x - tf.position.x
+  const dz = z - tf.position.z
+  if (dx * dx + dz * dz < .01) return
+  tf.rotation = Quaternion.fromEulerDegrees(0, Math.atan2(dx, dz) * 180 / Math.PI, 0)
+}
+
+function setAt(x: number, y: number, z: number): void {
+  if (boss === null) return
+  Transform.getMutable(boss).position = Vector3.create(x, BOSS_MARK.y + y, z)
+}
+
+function landHard(at: { x: number; z: number }, nowMs: number): void {
+  slamFloor(at, nowMs)
+  quakeIsland(1.4)
+  playWorldShockwave(true, at)
+}
+
+function tickSpecialStage(nowMs: number, dt: number): void {
+  if (!special || boss === null) return
+  const { plan } = special
+  const ease = (u: number) => u * u * (3 - 2 * u)
+  const arc = (u: number, peak: number) => 4 * peak * u * (1 - u)
+  if (nowMs >= plan.endAt) {
+    special = null
+    play('guard', true)
+    return
+  }
+  if (plan.kind === 'slam') {
+    const jumpAt = plan.impactAt - 520
+    if (nowMs < plan.startedAt + 800) stageStep('roar', 'angry')
+    else if (nowMs < jumpAt) {
+      stageStep('coil', 'crouch_idle', true)
+      facePlayer(dt)
+    } else if (nowMs < plan.impactAt) {
+      if (nowMs >= plan.impactAt - LANDING_CLIP_LEAD_MS) stageStep('land', 'land_three_point')
+      const u = Math.min(1, (nowMs - jumpAt) / 520)
+      setAt(plan.from.x + (plan.to.x - plan.from.x) * u, arc(u, 1.35), plan.from.z + (plan.to.z - plan.from.z) * u)
+    } else if (!special.landed) {
+      special.landed = true
+      setAt(plan.to.x, 0, plan.to.z)
+      landHard(plan.to, nowMs)
+    }
+    return
+  }
+  if (plan.kind === 'charge') {
+    const runAt = plan.impactAt - Math.round(Math.hypot(plan.to.x - plan.from.x, plan.to.z - plan.from.z) / 7.5 * 1000)
+    const start = Transform.get(boss).position
+    if (nowMs < plan.warnAt) {
+      stageStep('back', 'breather_backstep')
+      const u = ease(Math.min(1, (nowMs - plan.startedAt) / (plan.warnAt - plan.startedAt)))
+      setAt(start.x + (plan.from.x - start.x) * u * .35, 0, start.z + (plan.from.z - start.z) * u * .35)
+      faceTowards(plan.to.x, plan.to.z)
+    } else if (nowMs < runAt) {
+      if (nowMs < plan.warnAt + 800) stageStep('roar', 'angry')
+      else stageStep('lower', HEAVY_WINDUP, true)
+      setAt(plan.from.x, 0, plan.from.z)
+      faceTowards(plan.to.x, plan.to.z)
+    } else if (nowMs < plan.impactAt) {
+      stageStep('run', 'last_resort_rush', true)
+      const u = Math.min(1, (nowMs - runAt) / Math.max(1, plan.impactAt - runAt))
+      setAt(plan.from.x + (plan.to.x - plan.from.x) * u, 0, plan.from.z + (plan.to.z - plan.from.z) * u)
+      faceTowards(plan.to.x, plan.to.z)
+    } else {
+      stageStep('stumble', 'dizzy', true)
+      if (!special.landed) {
+        special.landed = true
+        setAt(plan.to.x, 0, plan.to.z)
+        quakeIsland(.6)
+      }
+    }
+    return
+  }
+  const jumpAt = plan.impactAt - 650
+  if (nowMs < plan.warnAt) {
+    stageStep('flip', 'lobby_flip')
+    const u = ease(Math.min(1, (nowMs - plan.startedAt) / (plan.warnAt - plan.startedAt)))
+    const start = special.step === 'flip' ? Transform.get(boss).position : plan.from
+    setAt(start.x + (plan.from.x - start.x) * Math.min(1, u * .25), 0, start.z + (plan.from.z - start.z) * Math.min(1, u * .25))
+  } else if (nowMs < jumpAt) {
+    stageStep('coil', 'crouch_idle', true)
+    setAt(plan.from.x, 0, plan.from.z)
+    faceTowards(plan.target.x, plan.target.z)
+  } else if (nowMs < plan.impactAt) {
+    if (nowMs >= plan.impactAt - LANDING_CLIP_LEAD_MS) stageStep('land', 'land_three_point')
+    const u = Math.min(1, (nowMs - jumpAt) / 650)
+    setAt(plan.from.x + (plan.target.x - plan.from.x) * u, arc(u, 2.2), plan.from.z + (plan.target.z - plan.from.z) * u)
+    faceTowards(plan.target.x, plan.target.z)
+  } else if (!special.landed) {
+    special.landed = true
+    setAt(plan.target.x, 0, plan.target.z)
+    landHard(plan.target, nowMs)
+  }
+}
+
 export function tickBoss(nowMs: number, dt: number, fighting = false, advanceSpeed = 0): void {
   if (boss === null) return
   tickBreather(nowMs)
@@ -865,6 +995,11 @@ export function tickBoss(nowMs: number, dt: number, fighting = false, advanceSpe
     } else play('guard', true)
   }
   setBossBody(fighting && !down())
+  if (special && fighting && !down()) {
+    tickSpecialStage(nowMs, dt)
+    return
+  }
+  special = null
   if (down() || show.breatherAt) return
   if (show.rushAt) {
     tickRush(nowMs, dt)
@@ -913,6 +1048,7 @@ export function tickBoss(nowMs: number, dt: number, fighting = false, advanceSpe
 
 export function beginBossBout(): void {
   finalFall = null
+  special = null
   gloatNextAt = gloatStep = gloatLandAt = 0
   joltAt = joltCount = 0
   joltFrom = null
@@ -933,6 +1069,7 @@ export function beginBossBout(): void {
 
 export function endBossBout(): void {
   finalFall = null
+  special = null
   gloatNextAt = gloatStep = gloatLandAt = 0
   if (boss !== null) tickLandlordVoice(Date.now(), boss, false, playTick, clipNow)
   setBossBody(false)

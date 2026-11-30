@@ -10,7 +10,7 @@ import { AVERAGE, manyBouts, NEWCOMER, SHARP, SLOPPY } from './bout-bot.mjs'
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const out = mkdtempSync(join(tmpdir(), 'fight-night-rules-'))
 await build({
-  entryPoints: ['scrap-fight', 'pit-boss', 'pit-show', 'pit-queue', 'pit-audience', 'stand-in', 'pit-victory'].map(name => join(root, `shared/${name}.ts`)),
+  entryPoints: ['scrap-fight', 'pit-boss', 'pit-show', 'pit-queue', 'pit-audience', 'stand-in', 'pit-victory', 'pit-specials'].map(name => join(root, `shared/${name}.ts`)),
   bundle: true, format: 'esm', platform: 'neutral', outdir: out, outExtension: { '.js': '.mjs' }, logLevel: 'silent'
 })
 const rules = await import(pathToFileURL(join(out, 'scrap-fight.mjs')).href)
@@ -20,6 +20,7 @@ const queue = await import(pathToFileURL(join(out, 'pit-queue.mjs')).href)
 const fans = await import(pathToFileURL(join(out, 'pit-audience.mjs')).href)
 const standIn = await import(pathToFileURL(join(out, 'stand-in.mjs')).href)
 const victory = await import(pathToFileURL(join(out, 'pit-victory.mjs')).href)
+const specials = await import(pathToFileURL(join(out, 'pit-specials.mjs')).href)
 
 const round = phase => boss.landlordTiming(phase)
 const fresh = (phase = 0) => rules.emptyScrapFight(0, 5, round(phase), 0, 2)
@@ -759,4 +760,40 @@ test('the win has its own fanfare and the friend comes over', () => {
   assert.ok(fx.includes("playCue('fanfare', 'sounds/pit/victory-fanfare.mp3'"))
   const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
   assert.ok(drive.includes('Tween.setMove(friend, Transform.get(friend).position, target, FRIEND_RUN_MS'))
+})
+
+test('three special moves, each with its own way out', () => {
+  const boss = { x: 0, z: 0 }
+  const you = { x: 0, z: 2.1 }
+  const slam = specials.planSpecial('slam', 0, 1, boss, you)
+  assert.ok(specials.specialHits(slam, you), 'close to him when he slams')
+  assert.ok(!specials.specialHits(slam, { x: 0, z: 2.1 + specials.SLAM_RADIUS_M + .5 }), 'stepped back')
+  const charge = specials.planSpecial('charge', 0, 1, boss, you)
+  assert.ok(specials.specialHits(charge, you), 'standing in his line')
+  assert.ok(!specials.specialHits(charge, { x: 1.4, z: 2.1 }), 'stepped aside')
+  const leap = specials.planSpecial('leap', 0, 1, boss, you)
+  assert.ok(specials.specialHits(leap, you), 'still on the mark')
+  assert.ok(!specials.specialHits(leap, { x: 2.2, z: 2.1 }), 'off the mark')
+  for (const plan of [slam, charge, leap]) {
+    assert.ok(plan.warnAt <= plan.impactAt - 900, `${plan.kind} warns early enough`)
+    assert.ok(plan.endAt > plan.impactAt)
+  }
+})
+
+test('specials get quicker with the level but never one-shot a healthy fighter at level 1', () => {
+  for (const kind of specials.BOSS_SPECIALS) {
+    assert.ok(specials.specialWarnMs(kind, 10) < specials.specialWarnMs(kind, 1))
+    assert.ok(specials.specialDamage(kind, boss.landlordLevel(1).damage) < rules.SCRAP_FIGHT_YOUR_HP / 4)
+  }
+  assert.ok(specials.specialGapMs(10) < specials.specialGapMs(1))
+  let previous = null
+  for (let seed = 0; seed < 30; seed += 1) {
+    const kind = specials.nextSpecial(previous, seed)
+    assert.notEqual(kind, previous)
+    previous = kind
+  }
+  const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
+  assert.ok(fight.includes('const specialLive = tickSpecial(input.nowMs, npc);'))
+  const ui = readFileSync(join(root, 'src/plugins/scrap-fight-ui.tsx'), 'utf8')
+  assert.ok(ui.includes('scrapSpecialCall(nowMs)'))
 })

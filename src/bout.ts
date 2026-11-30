@@ -35,6 +35,7 @@ import { tickRingsideShow } from './ringside-show'
 import { watchFighter } from './fighter-proxy'
 import { presentVictory } from './victory-fx'
 import { cheerFriendForWin } from './night-drive'
+import { setPhoneFightControls } from './phone-controls'
 import { startDefeatShow, stopDefeatShow } from './defeat-fx'
 import { setFightIntensity } from './fight-night-sound'
 import { playerLevel, recordLeaderboardStart, recordLeaderboardWin, tickLeaderboard, type LeaderboardAttempt } from './leaderboard'
@@ -271,6 +272,7 @@ function setArenaFirstPerson(enabled: boolean): void {
 
 function tick(dt: number): void {
   const nowMs = Date.now()
+  setPhoneFightControls(session !== null)
   tickLeaderboard(nowMs)
   tickRingsideShow(nowMs)
   const actor = bossActor()

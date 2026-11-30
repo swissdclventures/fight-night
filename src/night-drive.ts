@@ -66,6 +66,7 @@ const liftFriend = point(DOOR_X + .71, HALL_FLOOR_Y, DOOR_Z + 7.30)
 const truckMotor = 'truck-motor.wav'
 const doorOpen = 'truck-unlatch.mp3'
 const doorShut = 'truck-shut.mp3'
+const liftGate = 'lift-gate.mp3'
 const pavementSteps = ['step-pavement-a.mp3', 'step-pavement-b.mp3']
 const friendWearables = ['black_jacket', 'distressed_black_Jeans', 'sport_black_shoes', 'casual_hair_01', 'eyes_00', 'eyebrows_00', 'mouth_00']
   .map(name => BASE + name)
@@ -387,7 +388,7 @@ function createStage() {
   playEmote(friend, SIT)
   const motor = entity(Vector3.Zero())
   const voice = entity(Vector3.Zero())
-  AssetLoad.create(voice, { assets: [VOICE_FILE, truckMotor, doorOpen, doorShut, ...pavementSteps].map(file => SOUND + file) })
+  AssetLoad.create(voice, { assets: [VOICE_FILE, truckMotor, doorOpen, doorShut, liftGate, ...pavementSteps].map(file => SOUND + file) })
   const doors = [entity(Vector3.Zero()), entity(Vector3.Zero())]
   const steps = [entity(Vector3.Zero()), entity(Vector3.Zero())]
   return { entities, hull, wheels, roadPool, roadMarks, streetLamps, roadsideEntrance, liftGates, shaftBands,
@@ -497,6 +498,7 @@ function animate(stage: Stage, time: number, previous: number): void {
     if (crossed(HALL_AT)) {
       Tween.setMove(stage.friend, threshold, liftFriend, (LIFT_AT - HALL_AT) * 1000, EasingFunction.EF_LINEAR)
     }
+    if (crossed(LIFT_CLOSE_AT)) play(stage.doors[1], liftGate, .45)
     if (crossed(LIFT_AT)) {
       const friend = Transform.getMutable(stage.friend)
       Tween.deleteFrom(stage.friend)
@@ -588,7 +590,6 @@ export function startNightDrive(): void {
     active.time += dt
     if (previous < CUT_AT && active.time >= CUT_AT) {
       replaceFriend(stage, 'fight-night-friend-walk', liftFriend, -23)
-      play(stage.doors[0], doorShut, .5)
       active.time = CUT_TO
       animate(stage, CUT_TO, CUT_TO - .001)
       return

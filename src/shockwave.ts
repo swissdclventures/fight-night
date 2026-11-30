@@ -1,63 +1,70 @@
-import { engine, Entity, Material, MaterialTransparencyMode, MeshRenderer, Transform } from '@dcl/sdk/ecs'
-import { Color3, Color4, Vector3 } from '@dcl/sdk/math'
+import { engine, Entity, ParticleSystem, PBParticleSystem_SimulationSpace, Transform } from '@dcl/sdk/ecs'
+import { Color4, Vector3 } from '@dcl/sdk/math'
 import { DECK_Y } from './layout'
 
-const START_RADIUS_M = 0.6
-const LIGHT = { radiusM: 3.2, ms: 700 }
-const STRONG = { radiusM: 5.6, ms: 1100 }
-const PEAK_ALPHA = 0.32
+const DUST = { src: 'images/pit-smoke.png' }
+const LIGHT = { puffs: 3, reach: .55, rate: 34, size: .26, emitMs: 160 }
+const STRONG = { puffs: 5, reach: .95, rate: 52, size: .38, emitMs: 240 }
+const LIVE_MS = 1_700
+const MIN_GAP_MS = 140
 
-let disc: Entity | null = null
-let startedAt = 0
-let wave = LIGHT
-
-function setAlpha(alpha: number): void {
-  if (disc === null) return
-  Material.setPbrMaterial(disc, {
-    albedoColor: Color4.create(1, 0.8, 0.5, alpha),
-    emissiveColor: Color3.create(1, 0.66, 0.28),
-    emissiveIntensity: 2,
-    transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND,
-    castShadows: false,
-    roughness: 1,
-    metallic: 0
-  })
-}
+const puffs: { emitters: Entity[]; stopAt: number; expiresAt: number; emitting: boolean }[] = []
+let lastAt = 0
+let ticking = false
 
 function tick(): void {
-  if (disc === null || startedAt === 0) return
-  const u = (Date.now() - startedAt) / wave.ms
-  const tf = Transform.getMutable(disc)
-  if (u >= 1) {
-    stopWorldShockwave()
-    return
+  const now = Date.now()
+  while (puffs.length && puffs[0]!.expiresAt <= now) {
+    for (const entity of puffs.shift()!.emitters) engine.removeEntity(entity)
   }
-  const eased = 1 - (1 - u) * (1 - u)
-  const radius = START_RADIUS_M + (wave.radiusM - START_RADIUS_M) * eased
-  tf.scale = Vector3.create(radius * 2, 0.02, radius * 2)
-  setAlpha(PEAK_ALPHA * (1 - u))
+  for (const puff of puffs) {
+    if (puff.emitting && now >= puff.stopAt) {
+      for (const entity of puff.emitters) ParticleSystem.getMutable(entity).rate = 0
+      puff.emitting = false
+    }
+  }
 }
 
 export function stopWorldShockwave(): void {
-  startedAt = 0
-  if (disc !== null) Transform.getMutable(disc).scale = Vector3.Zero()
-}
-
-function ensure(): Entity {
-  if (disc !== null) return disc
-  disc = engine.addEntity()
-  Transform.create(disc, { position: Vector3.create(0, DECK_Y + 0.03, 0), scale: Vector3.Zero() })
-  MeshRenderer.setCylinder(disc, 0.5, 0.5)
-  setAlpha(0)
-  engine.addSystem(tick)
-  return disc
+  for (const puff of puffs) {
+    if (!puff.emitting) continue
+    for (const entity of puff.emitters) ParticleSystem.getMutable(entity).rate = 0
+    puff.emitting = false
+  }
 }
 
 export function playWorldShockwave(strong: boolean, impact?: { x: number; z: number }): void {
-  const entity = ensure()
+  const now = Date.now()
+  if (now - lastAt < MIN_GAP_MS) return
+  lastAt = now
+  if (!ticking) {
+    ticking = true
+    engine.addSystem(tick)
+  }
   const me = Transform.getOrNull(engine.PlayerEntity)
-  const tf = Transform.getMutable(entity)
-  tf.position = Vector3.create(impact?.x ?? me?.position.x ?? 0, DECK_Y + 0.03, impact?.z ?? me?.position.z ?? 0)
-  wave = strong ? STRONG : LIGHT
-  startedAt = Date.now()
+  const x = impact?.x ?? me?.position.x ?? 0
+  const z = impact?.z ?? me?.position.z ?? 0
+  const look = strong ? STRONG : LIGHT
+  const emitters: Entity[] = []
+  for (let i = 0; i < look.puffs; i += 1) {
+    const angle = (i / look.puffs) * Math.PI * 2 + Math.random() * .6
+    const dx = Math.cos(angle)
+    const dz = Math.sin(angle)
+    const entity = engine.addEntity()
+    emitters.push(entity)
+    Transform.create(entity, { position: Vector3.create(x + dx * look.reach * .45, DECK_Y + .1, z + dz * look.reach * .45) })
+    ParticleSystem.create(entity, {
+      active: true, texture: DUST, billboard: true, loop: true,
+      simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+      rate: look.rate, maxParticles: 10, lifetime: 1.1, gravity: -.02,
+      shape: ParticleSystem.Shape.Sphere({ radius: .16 }),
+      additionalForce: Vector3.create(dx * look.reach, .32, dz * look.reach),
+      initialVelocitySpeed: { start: .3, end: .8 },
+      initialSize: { start: look.size * .7, end: look.size },
+      sizeOverTime: { start: .8, end: 2.1 },
+      initialColor: { start: Color4.create(.66, .47, .28, .5), end: Color4.create(.89, .71, .49, .62) },
+      colorOverTime: { start: Color4.White(), end: Color4.create(1, 1, 1, 0) }
+    })
+  }
+  puffs.push({ emitters, stopAt: now + look.emitMs, expiresAt: now + LIVE_MS, emitting: true })
 }

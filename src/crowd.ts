@@ -61,9 +61,9 @@ const places = [
 
 const voices = {
   laugh: ['laugh-1', 'laugh-2', 'laugh-3'],
-  chat: ['lobby-laugh-1', 'lobby-laugh-2', 'lobby-clink', 'lobby-whistle', 'lobby-taunt-1', 'lobby-taunt-2', 'lobby-clink'],
+  chat: ['lobby-laugh-1', 'lobby-laugh-2', 'lobby-clink', 'lobby-whistle', 'lobby-clink'],
   shout: ['lobby-taunt-1', 'lobby-taunt-2', 'crowd-whistle-1', 'crowd-whistle-2'],
-  ohh: ['crowd-ohh-1', 'crowd-ohh-2'],
+  ohh: ['crowd-ohh-1'],
   roar: ['crowd-roar-1', 'crowd-roar-2'],
   whistle: ['crowd-whistle-1', 'crowd-whistle-2'],
   groan: ['crowd-groan'],
@@ -440,11 +440,16 @@ function tickResort(): void {
 
 const recentVoices: string[] = []
 const RECENT_VOICES = 3
+const SPOKEN_REST_S = 45
+const spokenAt = new Map<string, number>()
 
 function say(cluster: Cluster, kind: ClusterVoice, gain: number, emphatic = false): void {
-  const fresh = voices[kind].filter(clip => clip !== cluster.last && !recentVoices.includes(clip))
-  const options = fresh.length ? fresh : voices[kind].filter(clip => clip !== cluster.last)
+  const rested = (clip: string) => !clip.startsWith('lobby-taunt') || time - (spokenAt.get(clip) ?? -Infinity) >= SPOKEN_REST_S
+  const fresh = voices[kind].filter(clip => clip !== cluster.last && !recentVoices.includes(clip) && rested(clip))
+  const options = fresh.length ? fresh : voices[kind].filter(clip => clip !== cluster.last && rested(clip))
+  if (!options.length) return
   const clip = options[Math.floor(Math.random() * options.length)]!
+  if (clip.startsWith('lobby-taunt')) spokenAt.set(clip, time)
   cluster.last = clip
   recentVoices.push(clip)
   if (recentVoices.length > RECENT_VOICES) recentVoices.shift()

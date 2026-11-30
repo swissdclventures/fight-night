@@ -665,3 +665,59 @@ test('the impact marker stays hidden', () => {
   assert.ok(paint.includes('if (impactTf) impactTf.scale = HIDDEN;'), 'hidden every frame')
   assert.ok(!/impactTf\.scale = Vector3\.create/.test(fight), 'never scaled up')
 })
+
+test('ground impacts and pickups throw particles, never flat discs', () => {
+  const wave = readFileSync(join(root, 'src/shockwave.ts'), 'utf8')
+  assert.ok(wave.includes('ParticleSystem.create'), 'ground impacts are dust')
+  assert.ok(!/MeshRenderer|Material\./.test(wave), 'no mesh in ground impacts')
+  const drinks = readFileSync(join(root, 'src/pit-drinks.ts'), 'utf8')
+  assert.ok(drinks.includes('ParticleSystem.create'), 'fizz and crumbs are particles')
+  assert.ok(!/drops/.test(drinks), 'no thrown mesh drops')
+  const sources = []
+  const walk = dir => {
+    for (const name of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, name.name)
+      if (name.isDirectory()) walk(path)
+      else if (/\.tsx?$/.test(name.name)) sources.push([path, readFileSync(path, 'utf8')])
+    }
+  }
+  walk(join(root, 'src'))
+  for (const [path, source] of sources) {
+    if (path.endsWith('shockwave.ts')) continue
+    assert.ok(!/DECK_Y \+ 0?\.0\d[^\n]*\n[^\n]*setCylinder/.test(source), `${path} draws a disc on the floor`)
+  }
+})
+
+test('a landed hit shows the points it took', () => {
+  const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
+  assert.ok(fight.includes('dmgLabel = scrapDamageText(swung.damage);'))
+  assert.ok(fight.includes('dmgLabel = scrapDamageText(1);'))
+  assert.match(fight, /return `-\$\{Math\.max\(1, Math\.round\(damage \* 10\)\)\}`/)
+})
+
+test('fight sounds stay readable: no chest thumps in his fight taunts, spoken crowd lines rest', () => {
+  const boss = readFileSync(join(root, 'src/boss.ts'), 'utf8')
+  assert.ok(boss.includes('playClip(taunt.clip, false, true)'), 'fight taunts play quietly')
+  const crowd = readFileSync(join(root, 'src/crowd.ts'), 'utf8')
+  assert.ok(!/chat: \[[^\]]*lobby-taunt/.test(crowd), 'spoken lines are not ambient chatter')
+  assert.match(crowd, /SPOKEN_REST_S = \d{2}/)
+})
+
+test('the lift gate has its own sound when it closes', () => {
+  const drive = readFileSync(join(root, 'src/night-drive.ts'), 'utf8')
+  assert.ok(existsSync(join(root, 'sounds/intro/lift-gate.mp3')))
+  assert.ok(drive.includes('if (crossed(LIFT_CLOSE_AT)) play(stage.doors[1], liftGate'))
+  const cut = drive.slice(drive.indexOf('if (previous < CUT_AT && active.time >= CUT_AT)'), drive.indexOf('active.time = CUT_TO'))
+  assert.ok(!cut.includes('doorShut'), 'no truck door inside the lift')
+})
+
+test('the lobby puts each key on its own button and the phone hides its native buttons in a fight', () => {
+  const ui = readFileSync(join(root, 'src/ui.tsx'), 'utf8')
+  assert.ok(!ui.includes('CLICK OR PRESS E'), 'no loose key line between two buttons')
+  assert.ok(ui.includes('`${named} · ${FIGHT_KEY}`') && ui.includes('`LEAVE · ${LEAVE_KEY}`'))
+  assert.ok(!ui.includes('HIDE CHAT'))
+  const phone = readFileSync(join(root, 'src/phone-controls.ts'), 'utf8')
+  assert.ok(phone.includes('TouchScreenControls.hideAll()') && phone.includes('TouchScreenControls.showDefault()'))
+  const bout = readFileSync(join(root, 'src/bout.ts'), 'utf8')
+  assert.ok(bout.includes('setPhoneFightControls(session !== null)'))
+})

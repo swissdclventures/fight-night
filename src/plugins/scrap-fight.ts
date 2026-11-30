@@ -308,6 +308,7 @@ let shakeMs = 320;
 let shakeStage: ScrapShakeStage = "medium";
 let lungeUntil = 0;
 let fistReach = Infinity;
+const TOUCH_COLLAPSE_DELAY_MS = 220;
 let lungeStrength = 0;
 let lastFrameMs = 0;
 let theirShown = 1;
@@ -516,6 +517,10 @@ function emptyHud(): ScrapFightHudState {
 
 export function scrapFightHud(): ScrapFightHudState {
   return hud;
+}
+
+export function scrapDamageText(damage: number): string {
+  return `-${Math.max(1, Math.round(damage * 10))}`;
 }
 
 function lossTip(): string {
@@ -2442,7 +2447,11 @@ function syncScrapFightUnsafe(input: {
         cancelScrapHitKnock();
         setOwnBodyHidden(false);
         VirtualCamera.getMutable(rig.koCam).defaultTransition = { transitionMode: VirtualCamera.Transition.Time(0) };
-        void triggerSceneEmote({ src: FLOOR_COLLAPSE_EMOTE, loop: false });
+        if (scrapTouchControls()) {
+          onContact(input.nowMs + TOUCH_COLLAPSE_DELAY_MS, input.nowMs, () => {
+            if (playerKnockedOut) void triggerSceneEmote({ src: FLOOR_COLLAPSE_EMOTE, loop: false });
+          });
+        } else void triggerSceneEmote({ src: FLOOR_COLLAPSE_EMOTE, loop: false });
         stopWorldShockwave();
       }
     }
@@ -2724,6 +2733,9 @@ function syncScrapFightUnsafe(input: {
       pushFx({ kind: "ground_kick" });
       if (fight) fight = { ...fight, theirHp: Math.max(landlordBars(bossLevel).back - LANDLORD_GROUND_KICKS, fight.theirHp - 1) };
       theirDmgAt = Date.now();
+      dmgAt = theirDmgAt;
+      dmgTier = "turbo";
+      dmgLabel = scrapDamageText(1);
       impactAt = Date.now();
       impactHoldMs = 90;
       playImpact("heavy", 1);
@@ -2836,7 +2848,7 @@ function syncScrapFightUnsafe(input: {
           impactHoldMs = singleContact ? stopMs : 0;
           dmgAt = t;
           dmgTier = turbo ? "turbo" : "close";
-          dmgLabel = "";
+          dmgLabel = scrapDamageText(swung.damage);
 
           flash(false, turbo ? 200 : 110);
           lunge(

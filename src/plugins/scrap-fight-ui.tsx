@@ -170,15 +170,6 @@ function knockdownPips(s: Hud, width: number) {
   )
 }
 
-function reachChip(move: string, ready: boolean, fix: string, small = false) {
-  const size = small ? 12 : px(16)
-  return (
-    <UiEntity uiTransform={{ width: small ? 104 : px(210), height: Math.round(size * 1.3), pointerFilter: 'none' }}>
-      {inked(ready ? move : `${move} · ${fix}`, size, ready ? BONE : BLOOD, ready ? .92 : 1, `reach-${move}`)}
-    </UiEntity>
-  )
-}
-
 function roundLabel(s: Hud): string {
   if (!s.bossFight) return ''
   const level = scrapBossLevel()
@@ -570,15 +561,6 @@ export function ScrapFightRoot() {
       >
         {touch ? null : controlLegend(legendAlpha, s.bossFight)}
       </UiEntity>
-      {s.bossFight && (s.punchReady || s.hookReady || s.kickReady) && !s.breakaway &&
-        !s.instruction.startsWith('GROUND') && !s.instruction.startsWith('FINISH') && !s.instruction.startsWith('HE') ? (
-        <UiEntity uiTransform={{ positionType: 'absolute', position: touch ? { top: 104, left: 0 } : { bottom: px(86), left: 0 },
-          width: '100%', flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none' }}>
-          {reachChip(touch ? 'PUNCH' : 'F · PUNCH', s.punchReady, 'STEP IN', touch)}
-          {reachChip(touch ? 'HEAVY' : 'SPACE · HEAVY', s.hookReady, 'STEP IN', touch)}
-          {reachChip(touch ? 'KICK' : 'E · KICK', s.kickReady, s.hookReady ? 'STEP BACK' : 'STEP IN', touch)}
-        </UiEntity>
-      ) : null}
       {s.breakaway && !touch ? (
         <UiEntity uiTransform={{ positionType: 'absolute', position: { top: '29%', left: 0 }, width: '100%',
           justifyContent: 'center', pointerFilter: 'none' }}>

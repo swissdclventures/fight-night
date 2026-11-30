@@ -263,13 +263,13 @@ function play(role: ScrapEmoteRole, loop = false): void {
   if (clip) playClip(clip, loop)
 }
 
-function playClip(clip: string, loop: boolean): void {
+function playClip(clip: string, loop: boolean, quiet = false): void {
   if (boss === null) return
   const animator = Animator.getMutableOrNull(boss)
   if (!animator) return
   playTick += 1
   show.guardUntil = 0
-  const sound = MOVE_SOUNDS[clip]
+  const sound = quiet ? undefined : MOVE_SOUNDS[clip]
   if (sound) {
     if (moveSound === null) {
       moveSound = engine.addEntity()
@@ -575,7 +575,7 @@ function tauntGap(): number {
 
 function startTaunt(taunt: Taunt, nowMs: number): void {
   lastTaunt = taunt
-  playClip(taunt.clip, false)
+  playClip(taunt.clip, false, true)
   tauntUntil = nowMs + taunt.ms
   tauntNextAt = tauntUntil + tauntGap()
   tauntRallyAt = taunt.rallyAfter === undefined ? 0 : nowMs + taunt.rallyAfter

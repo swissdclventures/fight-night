@@ -1,4 +1,7 @@
-import { ColliderLayer, engine, Entity, GltfContainer, Material, MeshRenderer, Transform, VisibilityComponent } from '@dcl/sdk/ecs'
+import {
+  ColliderLayer, engine, Entity, GltfContainer, Material, MeshRenderer, ParticleSystem, PBParticleSystem_SimulationSpace, Transform,
+  VisibilityComponent
+} from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { PIT_DRINK_MS, type PitDrink } from '@shared/pit-arcade'
 
@@ -46,14 +49,38 @@ export function showCup(root: Entity, on: boolean, size = 1): void {
 
 export interface DrinkView {
   cup: Record<PitDrink, Entity>
-  drops: Entity[]
+  spray: Record<PitDrink, Entity>
   grip: Entity
+}
+
+const DROP = { src: 'images/pit-water-drop.png' }
+
+function sprayOf(parent: Entity, kind: PitDrink): Entity {
+  const entity = engine.addEntity()
+  Transform.create(entity, { parent, position: Vector3.create(0, -.2, .5) })
+  const fizz = kind === 'energy'
+  ParticleSystem.create(entity, {
+    active: true, rate: 0, loop: true, billboard: true, texture: DROP,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_LOCAL,
+    maxParticles: fizz ? 28 : 18, lifetime: fizz ? .45 : .6,
+    gravity: fizz ? -.35 : 1.4,
+    shape: ParticleSystem.Shape.Sphere({ radius: fizz ? .012 : .03 }),
+    additionalForce: fizz ? Vector3.create(0, .9, -.1) : Vector3.create(0, -.2, -.25),
+    initialVelocitySpeed: { start: fizz ? .25 : .1, end: fizz ? .6 : .35 },
+    initialSize: { start: fizz ? .004 : .006, end: fizz ? .011 : .014 },
+    sizeOverTime: { start: 1, end: fizz ? .4 : .8 },
+    initialColor: fizz
+      ? { start: Color4.create(.92, .97, 1, .8), end: Color4.create(.75, .9, 1, .55) }
+      : { start: Color4.create(.85, .6, .3, 1), end: Color4.create(.96, .8, .5, 1) },
+    colorOverTime: { start: Color4.White(), end: Color4.create(1, 1, 1, 0) }
+  })
+  return entity
 }
 
 export function makeDrinkView(parent: Entity, grip: Entity): DrinkView {
   const cup = { burger: createDrink(parent, 'burger'), energy: createDrink(parent, 'energy') }
-  const drops = Array.from({ length: 7 }, () => part(parent, 0, .008, .014, .4, .5, paper))
-  const view = { cup, drops, grip }
+  const spray = { burger: sprayOf(parent, 'burger'), energy: sprayOf(parent, 'energy') }
+  const view = { cup, spray, grip }
   poseDrinkView(view, null, 0)
   return view
 }
@@ -81,22 +108,23 @@ export function poseDrinkView(view: DrinkView, drink: PitDrink | null, age: numb
     cup.rotation = burger ? Quaternion.fromEulerDegrees(-18 * tip - 10, 8 * (1 - lift), 10 * (1 - lift))
       : Quaternion.fromEulerDegrees(-106 * tip, 6 * (1 - lift), -9 * (1 - lift))
     const grip = Transform.getMutable(view.grip)
-    const hold = burger ? Vector3.rotate(Vector3.create(.05, -.07, -.01), cup.rotation)
+    const hold = burger ? Vector3.rotate(Vector3.create(.035, -.04, .03), cup.rotation)
       : Vector3.create(.11, -.086, .035)
     grip.position = Vector3.add(cup.position, hold)
-    grip.rotation = Quaternion.fromEulerDegrees(-29 + 27 * tip, -18, -18 - 24 * tip)
+    grip.rotation = burger ? Quaternion.fromEulerDegrees(-25, -20, -20)
+      : Quaternion.fromEulerDegrees(-29 + 27 * tip, -18, -18 - 24 * tip)
     grip.scale = Vector3.create(.88, .88, .88)
   }
-  for (const [i, entity] of view.drops.entries()) {
-    const fly = (age - (drink === 'burger' ? 330 : 310) - i * 24) / 155
-    const splash = !!inHand && fly >= 0 && fly < 1
-    if (VisibilityComponent.getOrNull(entity)?.visible !== splash) {
-      VisibilityComponent.createOrReplace(entity, { visible: splash })
-    }
-    if (inHand && fly >= 0 && fly < 1) {
-      const point = Transform.getMutable(entity)
-      point.position = Vector3.create((i % 3 - 1) * .008, -.003 - .12 * fly, .396 - fly * .26)
-      point.rotation = Quaternion.fromEulerDegrees(18 - fly * 38, 0, -8)
+  for (const kind of ['burger', 'energy'] as const) {
+    const window = kind === 'energy' ? [110, 420] : [300, 760]
+    const live = !!inHand && drink === kind && age >= window[0]! && age < window[1]!
+    const emitter = view.spray[kind]
+    const rate = live ? (kind === 'energy' ? 70 : 34) : 0
+    if (ParticleSystem.get(emitter).rate !== rate) ParticleSystem.getMutable(emitter).rate = rate
+    if (live) {
+      const at = Transform.get(view.cup[kind])
+      const top = Vector3.rotate(Vector3.create(0, kind === 'energy' ? .085 : .02, kind === 'energy' ? 0 : .05), at.rotation)
+      Transform.getMutable(emitter).position = Vector3.add(at.position, top)
     }
   }
 }

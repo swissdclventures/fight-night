@@ -41,22 +41,43 @@ const skins = [
   { r: .28, g: .13, b: .08 }, { r: .54, g: .31, b: .22 },
   { r: .81, g: .57, b: .43 }, { r: .4, g: .22, b: .17 }, { r: .68, g: .43, b: .31 }
 ]
-const outfits = [
-  ['urn:decentraland:matic:collections-v2:0xe6b81eb0387dda3cecf9fc3879e8274181bd4d49:3', 'trash_jean', 'sport_black_shoes'],
-  ['urn:decentraland:matic:collections-v2:0x053ad359aa122d33a3cf48c1b35292978498041a:2', 'oxford_pants', 'sport_black_shoes'],
-  ['urn:decentraland:matic:collections-v2:0x33f2a8f159f2f8919e3631731f2ed5e76bfbc731:0', 'f_jeans', 'sneakers'],
-  ['black_jacket', 'trash_jean', 'citycomfortableshoes'],
-  ['urn:decentraland:matic:collections-v2:0x671d6ffeded0673ad9c8ed1d5d3fcc3367a2abfe:0', 'oxford_pants', 'sport_black_shoes'],
-  ['urn:decentraland:matic:collections-v2:0xf96043a1e4f12488d834c106f4ea25c8d3cc0546:0', 'f_jeans', 'sneakers'],
-  ['puffer_jacket_hoodie', 'oxford_pants', 'sneakers']
+const tops = [
+  'urn:decentraland:matic:collections-v2:0xe6b81eb0387dda3cecf9fc3879e8274181bd4d49:3', 'black_jacket', 'puffer_jacket_hoodie',
+  'urn:decentraland:matic:collections-v2:0x053ad359aa122d33a3cf48c1b35292978498041a:2', 'baggy_pullover', 'poloblacktshirt',
+  'urn:decentraland:matic:collections-v2:0x33f2a8f159f2f8919e3631731f2ed5e76bfbc731:0', 'sport_jacket', 'turtle_neck_sweater',
+  'urn:decentraland:matic:collections-v2:0x671d6ffeded0673ad9c8ed1d5d3fcc3367a2abfe:0', 'puffer_jacket', 'sleeveless_punk_shirt',
+  'urn:decentraland:matic:collections-v2:0xf96043a1e4f12488d834c106f4ea25c8d3cc0546:0', 'green_hoodie'
 ]
+const bottoms = ['distressed_black_Jeans', 'grey_joggers', 'brown_pants', 'hip_hop_joggers', 'safari_pants', 'distressed_black_Jeans',
+  'comfortablepants', 'brown_pants_02', 'trash_jean', 'grey_joggers', 'f_brown_trousers']
+const shoes = ['sport_black_shoes', 'm_mountainshoes.glb', 'citycomfortableshoes', 'classic_shoes', 'sport_black_shoes', 'sneakers']
+const menHair = ['short_hair', 'cornrows', 'semi_afro', 'slicked_hair', 'rasta', 'hair_punk', 'keanu_hair', 'semi_bold', 'modern_hair',
+  'hair_coolshortstyle', 'casual_hair_03', 'standard_hair']
+const womenHair = ['pony_tail', 'hair_bun', 'shoulder_hair', 'curly_hair', 'shoulder_bob_hair', 'cornrows', 'semi_afro', 'double_bun']
+const beards = ['full_beard', 'goatee_beard', 'short_boxed_beard', 'beard', 'balbo_beard', 'handlebar']
+const shades = ['black_sun_glasses', 'aviatorstyle', 'retro_sunglasses']
+const hairTints = [{ r: .06, g: .05, b: .04 }, { r: .2, g: .12, b: .07 }, { r: .32, g: .18, b: .09 }, { r: .1, g: .08, b: .06 },
+  { r: .55, g: .4, b: .22 }, { r: .45, g: .44, b: .42 }]
+
+function crowdLook(index: number, feminine: boolean): string[] {
+  const pick = <T>(list: readonly T[], salt: number): T => list[(index * salt + Math.floor(index / list.length) * 3) % list.length]!
+  const look = [pick(tops, 5), pick(bottoms, 7), pick(shoes, 3), feminine ? pick(womenHair, 5) : pick(menHair, 7),
+    `eyes_${String(index * 3 % 11).padStart(2, '0')}`, `eyebrows_${String(index % 8).padStart(2, '0')}`,
+    feminine ? `f_mouth_0${index % 9}` : `mouth_0${index % 8}`]
+  if (!feminine && index % 2 === 0) look.push(pick(beards, 5))
+  if (index % 5 === 2) look.push(pick(shades, 2))
+  return look
+}
 
 const places = [
   [[-3.9,-.9],[-4.23,-1.7],[-4.95,-1.25],[-4.96,-2.12],[-4.75,-.38]],
   [[-2.35,3.42],[-1.58,3.84],[-2.13,4.63],[-2.96,4.2]],
   [[4.04,.46],[3.9,1.37],[3.7,2.18],[4.82,1.03],[4.78,1.91],[5.43,.55]],
   [[2.65,-3.19],[3.47,-3.71],[2.58,-4.05]],
-  [[.87,4.35],[1.64,4.77]]
+  [[.87,4.35],[1.64,4.77]],
+  [[-5.9,.4],[-6.3,-.6],[-5.6,1.3],[-6.6,.9]],
+  [[6.0,-.6],[6.4,.6],[5.9,2.6],[6.8,1.7]],
+  [[-.6,5.6],[.4,6.0],[2.6,5.4]]
 ] as const
 
 const voices = {
@@ -482,7 +503,7 @@ function chant(volume: number): void {
   nextChant = time + 15 + Math.random() * 14
   mood = ['stomp', 'clap', 'stomp', 'cheer']
   moodUntil = chantUntil
-  for (const person of crowd) if (Math.random() < .7) person.next = Math.min(person.next, time + Math.random() * .6)
+  for (const person of crowd) if (Math.random() < .7) person.next = Math.min(person.next, time + Math.random() * 1.1)
 }
 
 function fadeBed(bed: Bed, target: number, dt: number): void {
@@ -754,7 +775,7 @@ export function wildCrowd(seconds: number): void {
   swellUntil = Math.max(swellUntil, wildUntil)
   quietUntil = time
   nextToss = time
-  for (const person of crowd) person.next = Math.min(person.next, time + Math.random() * .5)
+  for (const person of crowd) person.next = Math.min(person.next, time + .1 + Math.random() * 1.1)
 }
 
 export function stormRing(seconds: number): void {
@@ -840,7 +861,7 @@ export function answerAudience(kind: 'cheer' | 'boo' | 'clap' | 'celebrate', sur
     call(kind === 'boo' ? 'groan' : kind === 'clap' ? 'whistle' : 'roar', surge ? .8 : kind === 'celebrate' ? .55 : .45, .1, fans)
   }
   for (const person of crowd) {
-    if (surge || Math.random() < .55) person.next = Math.min(person.next, time + .1 + Math.random() * .6)
+    if (surge || Math.random() < .55) person.next = Math.min(person.next, time + .1 + Math.random() * 1.15)
   }
 }
 
@@ -851,7 +872,8 @@ export function createCrowd(): void {
       const x = CENTRE_X + dx
       const z = CENTRE_Z + dz
       const entity = engine.addEntity()
-      Transform.create(entity, { position: Vector3.create(x, DECK_Y + .03, z) })
+      const size = .94 + (index * 37 % 13) / 100
+      Transform.create(entity, { position: Vector3.create(x, DECK_Y + .03, z), scale: Vector3.create(size, size, size) })
       const radius = Math.hypot(dx, dz)
       const person: Spectator = {
         entity, x, z, next: .65 + (index * 1.37) % 5.7, ux: dx / radius, uz: dz / radius,
@@ -864,8 +886,8 @@ export function createCrowd(): void {
         name: '',
         bodyShape: base + (feminine ? 'BaseFemale' : 'BaseMale'),
         skinColor: skins[index % skins.length],
-        hairColor: skins[(index * 2) % skins.length],
-        wearables: outfits[index % outfits.length]!.map(item => item.startsWith('urn:') ? item : base + item),
+        hairColor: hairTints[(index * 5) % hairTints.length],
+        wearables: crowdLook(index, feminine).map(item => item.startsWith('urn:') ? item : base + item),
         emotes: []
       })
       return person

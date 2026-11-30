@@ -13,6 +13,7 @@ import {
   scrapHitPop,
   scrapHurtPop,
   scrapSpecialCall,
+  scrapLookAroundHint,
   scrapVictoryStats,
   scrapUiDodge,
   scrapUiBreakaway,
@@ -184,7 +185,7 @@ function topMeters(s: Hud, nowMs: number, touch: boolean) {
   const viewport = canvasSize().width
   const gap = (touch ? 92 : px(CLOCK_W)) + 28
   const width = touch ? Math.max(105, Math.min(210, Math.floor((viewport - gap - 24) / 2)))
-    : Math.max(SCRAP_BAR.width, Math.min(px(430), Math.floor((viewport - gap - px(380)) / 2)))
+    : Math.max(SCRAP_BAR.width, Math.min(px(360), Math.floor((viewport - gap - px(380)) / 2)))
   const rowWidth = width * 2 + gap
   const tiredBeat = .55 + .45 * Math.abs(Math.sin(nowMs / 170))
   return (
@@ -330,7 +331,7 @@ function introCardView(card: ScrapIntroCard, alpha: number, touch: boolean) {
     <UiEntity
       key="scrap-intro"
       uiTransform={{
-        positionType: 'absolute', position: { top: '20%', left: 0 }, width: '100%',
+        positionType: 'absolute', position: { bottom: '22%', left: 0 }, width: '100%',
         flexDirection: 'column', alignItems: 'center', pointerFilter: 'none',
       }}
     >
@@ -630,7 +631,7 @@ export function ScrapFightRoot() {
         >
           {s.verdict ? <Label value={s.verdict} fontSize={touch ? (s.verdict.length > 22 ? 18 : 26) : px(34)} color={verdictColor(s.verdictKind, s.verdictLife)}
             uiTransform={{ height: touch ? 38 : px(48) }} /> : null}
-          {call ? <Label value={call} fontSize={Math.round((touch ? (call.length > 18 ? 23 : 30) : px(48)) * (punchCall ? pulse : 1))}
+          {call ? <Label value={call} fontSize={Math.round((touch ? (call.length > 18 ? 23 : 30) : px(48)) * (punchCall ? pulse : 1) * (s.instruction === 'STEP IN' ? .6 : 1))}
             color={callTint} uiTransform={{ height: touch ? 46 : px(68), margin: { top: 2 } }} /> : null}
         </UiEntity>
       ) : null}
@@ -647,10 +648,10 @@ export function ScrapFightRoot() {
       >
         {touch ? null : controlLegend(legendAlpha, s.bossFight)}
       </UiEntity>
-      {s.breakaway && !touch ? (
-        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: '29%', left: 0 }, width: '100%',
+      {s.breakaway && !touch && scrapLookAroundHint(nowMs) > 0 ? (
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: '15%', left: 0 }, width: '100%',
           justifyContent: 'center', pointerFilter: 'none' }}>
-          {inked('LOOKING AROUND · BLOCK OR PUNCH TO FACE HIM', px(17), BONE, .95, 'look-around')}
+          {inked('LOOKING AROUND · BLOCK OR PUNCH TO FACE HIM', px(14), BONE, .75 * scrapLookAroundHint(nowMs), 'look-around')}
         </UiEntity>
       ) : null}
 

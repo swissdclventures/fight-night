@@ -379,6 +379,16 @@ let scheduled: { at: number; run: () => void }[] = [];
 const records = new Map<number, ScrapRecord>();
 let eyeCamLive = false;
 let landlordBreakaway = false;
+let breakawaySince = 0;
+let outOfReachSince = 0;
+const STEP_IN_AFTER_MS = 1_600;
+const LOOK_AROUND_HINT_MS = 3_200;
+
+export function scrapLookAroundHint(nowMs: number): number {
+  if (!landlordBreakaway || !breakawaySince) return 0;
+  const age = nowMs - breakawaySince;
+  return age >= LOOK_AROUND_HINT_MS ? 0 : Math.min(1, (LOOK_AROUND_HINT_MS - age) / 600);
+}
 let lastNpcSpot: { x: number; y: number; z: number } | null = null;
 let retreatStartedAt: number | null = null;
 let retreatPosition: { x: number; z: number } | null = null;
@@ -729,6 +739,7 @@ export function scrapContactCall(now: number) {
 
 function setBreakaway(active: boolean, now: number): void {
   landlordBreakaway = active;
+  breakawaySince = active ? now : 0;
   retreatStartedAt = null;
   if (!active) return;
   const me = Transform.getOrNull(engine.PlayerEntity)?.position;
@@ -3062,8 +3073,10 @@ function syncScrapFightUnsafe(input: {
   const cueNow = scrapCueAt(fight, input.nowMs, timing);
   const theirLock = scrapTheirLock(fight, input.nowMs, timing);
   const theirInRange = theirLock.swing ? scrapMoveInRange(theirLock.swing, gapM) : false;
-  const outsideStrikeRange =
-    !scrapMoveInRange("jab", gapM) && !scrapMoveInRange("cross", gapM);
+  const outOfReach = !scrapMoveInRange("jab", gapM) && !scrapMoveInRange("cross", gapM);
+  if (!outOfReach) outOfReachSince = 0;
+  else if (!outOfReachSince) outOfReachSince = input.nowMs;
+  const outsideStrikeRange = outOfReach && input.nowMs - outOfReachSince >= STEP_IN_AFTER_MS;
   const opening = cueNow.cue === "now" || input.nowMs < fight.counterUntilMs;
   const showPaused = introAt > 0 || knockdownPlan !== null || drinking !== null;
   const yourFraction = tickBars(fight, input.nowMs, dtMs);

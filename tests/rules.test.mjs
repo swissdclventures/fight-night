@@ -797,3 +797,15 @@ test('specials get quicker with the level but never one-shot a healthy fighter a
   const ui = readFileSync(join(root, 'src/plugins/scrap-fight-ui.tsx'), 'utf8')
   assert.ok(ui.includes('scrapSpecialCall(nowMs)'))
 })
+
+test('the island reads at night: a cool fill, a living crowd and litter that never blocks anyone', () => {
+  const arena = readFileSync(join(root, 'src/arena.ts'), 'utf8')
+  assert.match(arena, /const MOON_FILL = \d/)
+  assert.ok(!/Sun\.createOrReplace\(engine\.RootEntity, \{ visible: false, intensity: 0 \}\)/.test(arena), 'the moon is not switched off')
+  const crowd = readFileSync(join(root, 'src/crowd.ts'), 'utf8')
+  const people = (crowd.slice(crowd.indexOf('const places = ['), crowd.indexOf('] as const', crowd.indexOf('const places = ['))).match(/\[-?[\d.]+,-?[\d.]+\]/g) ?? []).length
+  assert.ok(people >= 30, `${people} spectators`)
+  assert.ok(crowd.includes('feminine ? pick(womenHair, 5) : pick(menHair, 7)'), 'everyone has hair')
+  const props = readFileSync(join(root, 'src/arena-props.ts'), 'utf8')
+  assert.ok(!props.includes('MeshCollider'), 'litter has no collision')
+})

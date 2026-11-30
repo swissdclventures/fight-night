@@ -288,7 +288,7 @@ function createStage() {
     box(point(ROAD_X - 2.5, ROAD_Y + 4.34, 0), point(.34, .045, .23), Color4.create(.70, .44, .20, 1), true, post)
     return { id: post, start: z }
   })
-  const roadPool = lamp(point(ROAD_X - 2.5, ROAD_Y + 4.17, streetLamps[0].start), pool, 1400, 10.5)
+  const roadPool = lamp(point(ROAD_X - 2.5, ROAD_Y + 4.17, streetLamps[0].start), pool, 3000, 13)
   const roadsideEntrance = entity(point(0, 0, DRIVE_DISTANCE))
   for (const side of [-1, 1]) {
     box(point(DOOR_X + side * 2.57, ROAD_Y + 1.43, DOOR_Z), point(3.12, 2.86, .3), concrete, false, roadsideEntrance)
@@ -409,8 +409,10 @@ function createStage() {
   Material.setPbrMaterial(beam, { texture: beamTexture, emissiveTexture: beamTexture, emissiveColor: Color3.create(.66, .74, .91),
     emissiveIntensity: 1.1, albedoColor: Color4.create(.86, .92, 1, .90), roughness: 1, metallic: 0,
     transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND, castShadows: false })
-  lamp(point(.16, 2.18, .19), Color3.create(1, .79, .57), 1050, 3.6, truck)
+  lamp(point(.16, 2.18, .19), Color3.create(1, .79, .57), 1350, 3.6, truck)
   lamp(point(-.32, 1.47, .29), Color3.create(1, .72, .46), 285, 1.75, truck)
+  lamp(point(-.42, 1.34, .95), Color3.create(.5, .72, 1), 420, 1.7, truck)
+  const cabSweep = lamp(point(-.6, 2.5, .2), Color3.create(1, .78, .5), 0, 3.4, truck)
 
   const camera = entity(point(ROAD_X + PASSENGER_X, ROAD_Y + EYE_Y, PASSENGER_Z))
   VirtualCamera.create(camera, { fov: 78, defaultTransition: { transitionMode: VirtualCamera.Transition.Time(0) } })
@@ -424,7 +426,7 @@ function createStage() {
   AssetLoad.create(voice, { assets: [VOICE_FILE, truckMotor, doorOpen, doorShut, liftGate, ...pavementSteps].map(file => SOUND + file) })
   const doors = [entity(Vector3.Zero()), entity(Vector3.Zero())]
   const steps = [entity(Vector3.Zero()), entity(Vector3.Zero())]
-  return { entities, hull, wheels, roadPool, roadMarks, streetLamps, roadsideEntrance, liftGates, shaftBands,
+  return { entities, hull, wheels, roadPool, cabSweep, roadMarks, streetLamps, roadsideEntrance, liftGates, shaftBands,
     camera, friend, motor, voice, doors, steps, ringsideLight, entranceLight }
 }
 
@@ -458,7 +460,8 @@ function animate(stage: Stage, time: number, previous: number): void {
   const lampPositions = stage.streetLamps.map(mark => moveRoadMark(mark, distance))
   const nearest = lampPositions.reduce((best, mark) => Math.abs(mark - TRUCK_Z) < Math.abs(best - TRUCK_Z) ? mark : best)
   Transform.getMutable(stage.roadPool).position.z = nearest
-  LightSource.getMutable(stage.roadPool).intensity = 1400 * ease(1 - Math.abs(nearest - TRUCK_Z) / 7.2)
+  LightSource.getMutable(stage.roadPool).intensity = 3000 * ease(1 - Math.abs(nearest - TRUCK_Z) / 7.2)
+  LightSource.getMutable(stage.cabSweep).intensity = 1300 * ease(1 - Math.abs(nearest - TRUCK_Z) / 5.5)
 
   if (crossed(.12)) play(stage.motor, truckMotor, .22, true)
   const motor = AudioSource.getMutableOrNull(stage.motor)

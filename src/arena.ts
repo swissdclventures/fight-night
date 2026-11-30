@@ -19,6 +19,7 @@ import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { CENTRE_X, CENTRE_Z, DECK_RADIUS_M, DECK_Y, FIGHT_FLOOR_Y } from './layout'
 import { nightDriveView } from './night-drive'
 import { scrapPlatformKnown, scrapTouchControls } from './plugins/scrap-platform'
+import { scatterLitter } from './arena-props'
 
 const DECK_THICK_M = 1.6
 let resortLighting = false
@@ -135,18 +136,18 @@ function smoke(x: number, z: number): void {
   Transform.create(plume, { position: at(x, DECK_Y + 1.2, z) })
   ParticleSystem.create(plume, {
       active: true,
-      rate: 3,
-      maxParticles: 18,
-      lifetime: 5,
+      rate: 5,
+      maxParticles: 32,
+      lifetime: 6,
       texture: { src: 'images/pit-smoke.png' },
-      shape: ParticleSystem.Shape.Sphere({ radius: 0.13 }),
-      initialVelocitySpeed: { start: 0.05, end: 0.14 },
-      additionalForce: Vector3.create(0.38, 0.25, 0.12),
-      initialSize: { start: 0.45, end: 0.65 },
-      sizeOverTime: { start: 0.45, end: 2.4 },
+      shape: ParticleSystem.Shape.Sphere({ radius: 0.15 }),
+      initialVelocitySpeed: { start: 0.06, end: 0.16 },
+      additionalForce: Vector3.create(0.34, 0.36, 0.12),
+      initialSize: { start: 0.5, end: 0.72 },
+      sizeOverTime: { start: 0.5, end: 3.0 },
       initialColor: {
-        start: Color4.create(0.61, 0.58, 0.55, 0.20),
-        end: Color4.create(0.47, 0.49, 0.53, 0.25)
+        start: Color4.create(0.6, 0.58, 0.56, 0.30),
+        end: Color4.create(0.48, 0.5, 0.55, 0.38)
       },
       colorOverTime: {
         start: Color4.create(1, 1, 1, 1),
@@ -192,6 +193,22 @@ function islandMist(): void {
   }
   for (const bank of banks) addMist(bank, true)
   for (const wisp of wisps) addMist(wisp, false)
+  for (const [x, z] of [[-21, 3], [19, -7], [3, 21], [-5, -21], [15, 16], [-16, -15]] as const) {
+    const cloud = engine.addEntity()
+    Transform.create(cloud, { position: at(x, DECK_Y - 4.5, z) })
+    ParticleSystem.create(cloud, {
+      active: true, loop: true, prewarm: true, rate: .5, maxParticles: 8, lifetime: 18,
+      shape: ParticleSystem.Shape.Box({ size: Vector3.create(9, 1.2, 9) }),
+      texture: { src: 'images/pit-smoke.png' },
+      initialVelocitySpeed: { start: 0, end: .05 },
+      additionalForce: Vector3.create(.05, .01, .02),
+      initialSize: { start: 7, end: 10 },
+      sizeOverTime: { start: .8, end: 1.4 },
+      initialColor: { start: Color4.create(.4, .46, .58, .16), end: Color4.create(.5, .55, .66, .22) },
+      colorOverTime: { start: Color4.White(), end: Color4.create(1, 1, 1, 0) },
+      billboard: true
+    })
+  }
 }
 
 let barrels = 0
@@ -290,27 +307,35 @@ function firelight(): void {
   Transform.create(bounce, { position: at(-.9, DECK_Y + 3.7, -1.15) })
   LightSource.create(bounce, {
     type: LightSource.Type.Point({}),
-    color: Color3.create(1, .75, .51),
-    intensity: 15_500,
+    color: Color3.create(.86, .88, 1),
+    intensity: 17_000,
     range: 8.2
   })
 }
+
+const MOON_INTENSITY = .16
+const MOON_FILL = 95_000
 
 function setOpenNight(): void {
   const color = (r: number, g: number, b: number) => ({ keys: [{ time: 0, color: Color4.create(r, g, b, 1) }] })
   SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 0 })
   Skybox.createOrReplace(engine.RootEntity, {
     skyColors: {
-      zenith: color(.0005, .0007, .0017),
-      horizon: color(.002, .003, .006),
-      nadir: color(.0008, .001, .002),
-      rim: color(.002, .003, .006)
+      zenith: color(.010, .014, .032),
+      horizon: color(.042, .052, .082),
+      nadir: color(.012, .015, .025),
+      rim: color(.05, .06, .09)
     },
-    clouds: { color: color(.004, .005, .009), opacity: .19, speed: .008 },
-    stars: { brightness: 12 }
+    clouds: { color: color(.04, .046, .066), opacity: .28, speed: .008 },
+    stars: { brightness: 10 }
   })
-  Sun.createOrReplace(engine.RootEntity, { visible: false, intensity: 0 })
-  EnvironmentFog.createOrReplace(engine.RootEntity, { color: color(.009, .012, .018), density: .0105 })
+  Sun.createOrReplace(engine.RootEntity, {
+    visible: false, intensity: MOON_INTENSITY, color: color(.55, .64, .9), direction: Vector3.create(.35, -1, .45)
+  })
+  EnvironmentFog.createOrReplace(engine.RootEntity, { color: color(.032, .042, .066), density: .0135 })
+  const moon = engine.addEntity()
+  Transform.create(moon, { position: at(1.5, DECK_Y + 16, -2) })
+  LightSource.create(moon, { type: LightSource.Type.Point({}), color: Color3.create(.62, .72, 1), intensity: MOON_FILL, range: 46 })
 }
 
 function tunePhone(): void {
@@ -333,4 +358,5 @@ export function buildArena(): void {
   nightAir()
   islandMist()
   firelight()
+  scatterLitter()
 }

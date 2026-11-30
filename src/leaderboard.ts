@@ -31,6 +31,8 @@ let writing = false
 let page: LeaderboardPage = { page: 0, state: 'loading', rows: [], hasNext: false }
 let readVersion = 0
 let standing = { wallet: '', level: 1, best: 0 }
+let sessionBest = 0
+const WRITE_TIMEOUT_MS = 15_000
 
 function wallet(): string | null {
   const realm = RealmInfo.getOrNull(engine.RootEntity)
@@ -45,12 +47,20 @@ function attemptFor(address: string, now: number, name: string): LeaderboardAtte
   return { id: `${now.toString(36)}-${nonce}`, wallet: address, name }
 }
 
+function serverStanding(): { level: number; best: number } {
+  return standing.wallet && standing.wallet === wallet() ? standing : { level: 1, best: 0 }
+}
+
 export function playerLevel(): number {
-  return standing.wallet && standing.wallet === wallet() ? standing.level : 1
+  return Math.min(LANDLORD_LEVELS, Math.max(serverStanding().level, sessionBest + 1))
 }
 
 export function playerBestLevel(): number {
-  return standing.wallet && standing.wallet === wallet() ? standing.best : 0
+  return Math.max(serverStanding().best, sessionBest)
+}
+
+export function playerIsRanked(): boolean {
+  return wallet() !== null
 }
 
 export function recordLeaderboardStart(now: number, name: string, level: number): LeaderboardAttempt | null {
@@ -61,7 +71,8 @@ export function recordLeaderboardStart(now: number, name: string, level: number)
   return attempt
 }
 
-export function recordLeaderboardWin(attempt: LeaderboardAttempt | null, ms: number): void {
+export function recordLeaderboardWin(attempt: LeaderboardAttempt | null, ms: number, level: number): void {
+  sessionBest = Math.max(sessionBest, landlordLevel(level).level)
   if (attempt) pending.push({ attempt, action: 'win', ms: Math.max(1, Math.round(ms)), tries: 0, nextAt: 0 })
 }
 
@@ -91,13 +102,24 @@ export function tickLeaderboard(now: number): void {
   }
   writing = true
   const { id, name } = event.attempt
-  void signedFetch({
+  const request = signedFetch({
     url: `${ENDPOINT}/${event.action}/${id}`,
     init: {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, level: event.level, ms: event.ms })
     }
-  }).then(response => {
+  })
+  const timeout = new Promise<never>((_, reject) => {
+    const until = Date.now() + WRITE_TIMEOUT_MS
+    const waiter = (): void => {
+      if (Date.now() < until) return
+      engine.removeSystem(waiter)
+      reject(Error('timeout'))
+    }
+    engine.addSystem(waiter)
+    void request.then(() => engine.removeSystem(waiter), () => engine.removeSystem(waiter))
+  })
+  void Promise.race([request, timeout]).then(response => {
     if (response.status === 429 || response.status >= 500) throw Error(`status ${response.status}`)
     pending.shift()
     if (response.ok) readStanding(event.attempt.wallet, response.body)

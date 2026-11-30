@@ -13,12 +13,14 @@ function random(seed) {
 export const SHARP = { blocks: 1, dodges: 1, reactMs: 0, greedy: true }
 export const AVERAGE = { blocks: .8, dodges: .7, reactMs: 180, greedy: false }
 export const SLOPPY = { blocks: .55, dodges: .4, reactMs: 320, greedy: false }
+export const NEWCOMER = { blocks: .6, dodges: 0, reactMs: 450, greedy: false }
 
 function fightBar(rules, timing, barHp, yourHp, startMs, skill, roll) {
   let state = rules.emptyScrapFight(startMs, 5, { ...timing, theirHp: barHp }, rules.SCRAP_FIGHT_YOUR_HP - yourHp, 0)
   let now = startMs
   let heavyAt = 0
   let heavyDodge = false
+  let heavyBlock = false
   let swingKey = ''
   let swingBlock = false
   let openSince = 0
@@ -38,7 +40,8 @@ function fightBar(rules, timing, barHp, yourHp, startMs, skill, roll) {
     if (chance && !openSince) openSince = now
     if (!chance) openSince = 0
     const swingSoon = swinging && contactIn <= 300 && contactIn > -2 * STEP_MS
-    const guard = swingSoon && swingBlock
+    const heavySoon = heavyAt > 0 && heavyAt - now <= 300 && heavyAt - now > -2 * STEP_MS
+    const guard = (swingSoon && swingBlock) || (heavySoon && heavyBlock && !heavyDodge)
     const mayPunch = chance && now - openSince >= skill.reactMs && !swingSoon && state.yourStamina >= 22 &&
       (skill.greedy || now - state.lastPunchAtMs >= 700)
     if (heavyAt && heavyDodge && heavyAt - now <= 220 && heavyAt - now > -STEP_MS) state = rules.scrapFightDodge(state, now, 'left')
@@ -53,6 +56,7 @@ function fightBar(rules, timing, barHp, yourHp, startMs, skill, roll) {
       if (event.kind !== 'heavy_start') continue
       heavyAt = now + event.inMs
       heavyDodge = roll() < skill.dodges
+      heavyBlock = roll() < skill.blocks
     }
   }
   return { won: state.outcome === 'player_win', yourHp: state.yourHp, ms: now - startMs }

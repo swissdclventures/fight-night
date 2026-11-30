@@ -75,7 +75,7 @@ import { scrapHookSide, scrapMove, scrapMoveInRange, SCRAP_HOOK_CUE_MS, type Scr
 import type { ScrapConfig } from "@shared/scrap-contract";
 import type { ScrapSession } from "@shared/scrap-session";
 import { PIT_CHAIN_MS, PIT_DRINK_MS, PIT_SWALLOW_MS, sipPitDrink, type DrinkOffer, type PitDrink } from "@shared/pit-arcade";
-import { keepEyeOutsideLandlord, LANDLORD_ARRIVAL_GAP_M } from "@shared/pit-close-range";
+import { keepEyeOutsideLandlord, LANDLORD_ARRIVAL_GAP_M, LANDLORD_BODY_RADIUS_M } from "@shared/pit-close-range";
 import { LAST_RESORT_HANDOFF_MS, RESORT_AIM_EMOTE, resortResultText } from "@shared/pit-last-resort";
 import { scrapSkillTuning } from "@shared/scrap-skill";
 import {
@@ -113,11 +113,10 @@ import {
   scrapDamagePop,
   scrapGloveBlockGlow,
   scrapHealthFraction,
-  scrapImpactBurst,
   scrapLowHealthPulse,
   type ScrapBlockCue,
 } from "@shared/scrap-hud";
-import { SCRAP_COMBO_NAME_MS, scrapComboFollowup } from "@shared/scrap-controls";
+import { SCRAP_COMBO_NAME_MS, SCRAP_DODGE_ENABLED, SCRAP_HOOKS_ENABLED, scrapComboFollowup } from "@shared/scrap-controls";
 import { movePlayerTo, triggerSceneEmote } from "~system/RestrictedActions";
 import { playWorldShockwave, stopWorldShockwave } from "../shockwave";
 import { playSweat } from "../pit-sweat";
@@ -308,6 +307,7 @@ let shakeStartedAt = 0;
 let shakeMs = 320;
 let shakeStage: ScrapShakeStage = "medium";
 let lungeUntil = 0;
+let fistReach = Infinity;
 let lungeStrength = 0;
 let lastFrameMs = 0;
 let theirShown = 1;
@@ -524,7 +524,7 @@ function lossTip(): string {
   const { open, big, held, missed } = lossCauses;
   const worst = Math.max(open, big * 2, held * 2, missed);
   if (worst === 0) return "TIP · BLOCK, THEN COUNTER";
-  if (worst === big * 2) return touch ? "TIP · THE BIG SWING CANNOT BE BLOCKED · TAP DODGE" : "TIP · THE BIG SWING CANNOT BE BLOCKED · TAP A OR D";
+  if (worst === big * 2) return touch ? "TIP · HOLD BLOCK WHEN HE WINDS UP THE BIG SWING" : "TIP · HOLD SHIFT WHEN HE WINDS UP THE BIG SWING";
   if (worst === held * 2) return "TIP · LET GO OF BLOCK BETWEEN HIS PUNCHES";
   if (worst === missed) return "TIP · ONLY PUNCH ON COUNTER OR PUNCH NOW";
   return touch ? "TIP · HOLD BLOCK WHEN THE WARNING SHOWS" : "TIP · HOLD SHIFT WHEN BLOCK SHOWS";
@@ -597,7 +597,7 @@ export function scrapBossPhase(): LandlordPhase {
 }
 
 export function scrapUiDodge(): void {
-  if (!fight || drinking || knockdownPlan || scrapFightIntroOn()) return;
+  if (!SCRAP_DODGE_ENABLED || !fight || drinking || knockdownPlan || scrapFightIntroOn()) return;
   const dodged = scrapFightDodge(fight, Date.now(), "left");
   if (dodged !== fight) pushFx({ kind: "weave", dir: "left" });
   fight = dodged;
@@ -636,7 +636,7 @@ export function requestScrapDrink(expected: DrinkOffer | null = offer): void {
       introAt || drinking || !canReachScrapDrink()) return;
   const kind = offer.kind;
   const refilled = sipPitDrink(fight, kind);
-  const gain = kind === "beer" ? refilled.yourHp - fight.yourHp : refilled.yourStamina - fight.yourStamina;
+  const gain = kind === "burger" ? refilled.yourHp - fight.yourHp : refilled.yourStamina - fight.yourStamina;
   if (gain === 0 && drinkNotice?.kind === kind && now < drinkNotice.until) return;
   drinkNotice = { kind, gain, until: now + 1_450 };
   if (gain === 0) {
@@ -652,7 +652,7 @@ export function requestScrapDrink(expected: DrinkOffer | null = offer): void {
   pendingPunch = null;
   resetChain();
   playCue("sounds/pit/item-grab.mp3", .9);
-  playDrinkSound(kind === "beer" ? "sounds/pit/drink-beer.mp3" : "sounds/pit/drink-energy.mp3", .95);
+  playDrinkSound(kind === "burger" ? "sounds/pit/eat-burger.mp3" : "sounds/pit/drink-energy.mp3", .95);
 }
 
 function tickDrink(now: number): void {
@@ -683,7 +683,7 @@ function tickDrink(now: number): void {
   if (fightEndsAt > now && now >= nextOfferAt && fight.outcome === "pending" && (hurt || winded) &&
       !offer && !drinking && !introAt && !knockdownPlan && drinksTaken < 4) {
     drinkOfferIndex += 1;
-    const kind = hurt && (!winded || fight.yourHp / fight.yourMaxHp <= fight.yourStamina / fight.yourMaxStamina) ? "beer" : "energy";
+    const kind = hurt && (!winded || fight.yourHp / fight.yourMaxHp <= fight.yourStamina / fight.yourMaxStamina) ? "burger" : "energy";
     const player = Transform.getOrNull(engine.PlayerEntity)?.position;
     offer = { kind, holder: nearestDrinkDrop(kind, player), expiresAt: now + 12_000 };
     nextOfferAt = now + 15_000 + Math.random() * 4_000;
@@ -733,7 +733,7 @@ function groundReadyAt(): number {
 function startAttack(kind: ScrapPunchKind, nowMs: number): void {
   if (!fight || fight.outcome !== "pending" || scrapFightIntroOn()) return;
   if (drinking) {
-    showVerdict("info", "FINISH YOUR DRINK", nowMs);
+    showVerdict("info", "FINISH IT FIRST", nowMs);
     return;
   }
   const charge = scrapHypePowerLive(fight, nowMs) ? 1 : PUNCH_POWER;
@@ -787,7 +787,7 @@ function tickSideInput(nowMs: number, enabled: boolean): void {
   const keyboardSide = left === right ? null : left ? "left" : "right";
   const dodge = keyboardSide !== keyboardSideWasDown ? keyboardSide : null;
   keyboardSideWasDown = keyboardSide;
-  if (!enabled || !fight || !dodge) return;
+  if (!SCRAP_DODGE_ENABLED || !enabled || !fight || !dodge) return;
   const dodged = scrapFightDodge(fight, nowMs, dodge);
   if (dodged !== fight) {
     pushFx({ kind: "weave", dir: dodge });
@@ -807,8 +807,8 @@ function tickAttackInput(nowMs: number, introOwnsCam: boolean, sideInputEnabled:
   const keyboard = !scrapTouchControls();
   const pointerDown = keyboard && inputSystem.isPressed(InputAction.IA_POINTER);
   const punchDown = keyboard && inputSystem.isPressed(InputAction.IA_SECONDARY);
-  const hookLeftDown = keyboard && inputSystem.isPressed(InputAction.IA_ACTION_3);
-  const hookRightDown = keyboard && inputSystem.isPressed(InputAction.IA_ACTION_4);
+  const hookLeftDown = SCRAP_HOOKS_ENABLED && keyboard && inputSystem.isPressed(InputAction.IA_ACTION_3);
+  const hookRightDown = SCRAP_HOOKS_ENABLED && keyboard && inputSystem.isPressed(InputAction.IA_ACTION_4);
   const kickDown = keyboard && inputSystem.isPressed(InputAction.IA_PRIMARY);
   const uppercutDown = keyboard && inputSystem.isPressed(InputAction.IA_JUMP);
   const leaveDown = inputSystem.isPressed(InputAction.IA_ACTION_6);
@@ -1293,6 +1293,7 @@ function aimFightCam(npc: ScrapFightActor, nowMs: number, dtMs = 0): void {
     pos.x = safe.x;
     pos.z = safe.z;
   }
+  fistReach = boss ? Math.max(.42, Math.hypot(npc.x - pos.x, npc.z - pos.z) - LANDLORD_BODY_RADIUS_M - .03) : Infinity;
   const faceY = npc.y + (knockdownPlan ? .86 : MARK_Y);
   const flat = Math.max(0.6, Math.hypot(npc.x - pos.x, npc.z - pos.z));
   const pitchDeg = (Math.atan2(pos.y - faceY, flat) * 180) / Math.PI;
@@ -1584,10 +1585,11 @@ function poseGlove(entity: Entity, isRight: boolean, nowMs: number, defendHands:
   const striking = punching && !kickingBehindGuard;
   const spread = 0;
   const lower = 0;
+  const reach = pose.z + bob.z + guard.z;
   tf.position = Vector3.create(
     pose.x + bob.x + guard.x - lean * side * 0.12 + (isRight ? spread : -spread),
     pose.y + bob.y + guard.y - lean * 0.05 - lower,
-    pose.z + bob.z + guard.z
+    striking ? Math.min(reach, fistReach) : reach
   );
   tf.rotation = Quaternion.fromEulerDegrees(
     pose.rx + bob.rx + guard.rx,
@@ -1682,31 +1684,21 @@ function paintOverlays(_nowMs: number, _yourFraction: number): void {
 
 function paintImpact(nowMs: number): void {
   if (!rig) return;
-  const burst = scrapImpactBurst(scrapFrozenElapsed(nowMs - impactAt, 45, impactHoldMs));
   const impactTf = Transform.getMutableOrNull(rig.impact);
   const hurtTf = Transform.getMutableOrNull(rig.hurtImpact);
-  if (burst.alpha <= 0) {
-    if (impactTf) impactTf.scale = HIDDEN;
-    if (hurtTf) hurtTf.scale = HIDDEN;
-  } else if (impactLocal) {
-    if (impactTf) impactTf.scale = HIDDEN;
-    if (hurtTf) hurtTf.scale = HIDDEN;
-  } else {
-    if (hurtTf) hurtTf.scale = HIDDEN;
-    if (impactTf) {
-      impactTf.position = impactPos;
-      impactTf.scale = Vector3.create(burst.scale, burst.scale, burst.scale);
-    }
-    glowMat(rig.impactParts[0]!, 1, 1, 1, burst.alpha, 14 * burst.alpha);
-    glowMat(rig.impactParts[1]!, 1, 1, 1, burst.alpha, 14 * burst.alpha);
-  }
+  if (impactTf) impactTf.scale = HIDDEN;
+  if (hurtTf) hurtTf.scale = HIDDEN;
   const pop = scrapDamagePop(nowMs - dmgAt);
   const dmgTf = Transform.getMutableOrNull(rig.dmgText);
   if (dmgTf) {
     if (pop.alpha <= 0 || impactLocal) {
       dmgTf.scale = HIDDEN;
     } else {
-      dmgTf.position = Vector3.create(impactPos.x, impactPos.y + 0.26 + pop.rise, impactPos.z);
+      const eye = Transform.getOrNull(engine.CameraEntity)?.position;
+      const toEye = eye ? Vector3.create(eye.x - impactPos.x, 0, eye.z - impactPos.z) : Vector3.Zero();
+      const away = Math.hypot(toEye.x, toEye.z);
+      const out = away > .01 ? Math.min(LANDLORD_BODY_RADIUS_M + .12, away * .6) / away : 0;
+      dmgTf.position = Vector3.create(impactPos.x + toEye.x * out, impactPos.y + 0.26 + pop.rise, impactPos.z + toEye.z * out);
       dmgTf.scale = Vector3.create(pop.scale, pop.scale, pop.scale);
       const shape = TextShape.getMutableOrNull(rig.dmgText);
       if (shape) {
@@ -1827,6 +1819,7 @@ function resetHud(state: ScrapFightState): void {
   impactAt = 0;
   dmgAt = 0;
   lungeUntil = 0;
+  fistReach = Infinity;
   impactLocal = null;
   verdictAt = 0;
   npcSwingCount = 0;
@@ -2643,6 +2636,18 @@ function syncScrapFightUnsafe(input: {
       showVerdict("dodge", ev.reason === "dodge" ? "DODGED · HIT BACK" : "HE MISSED · HIT BACK", input.nowMs);
       hypeMeter = scrapHypeGain(hypeMeter, "dodge");
       pushFx({ kind: "dodged", how: ev.reason === "dodge" ? "dodge" : "slip" });
+    } else if (ev.kind === "heavy_blocked") {
+      heavyTellUntil = 0;
+      yourDmgAt = input.nowMs;
+      playImpact("block", 1);
+      playImpact("body", .5);
+      flash(true, 160);
+      shake(0.09, 260, input.nowMs, "medium");
+      lunge(-0.22);
+      contactCall = { text: "BIG SWING BLOCKED · HIT BACK", side: 0, at: input.nowMs, block: "guard" };
+      hypeMeter = scrapHypeGain(hypeMeter, "block");
+      void triggerSceneEmote({ src: DEFEND_EMOTE, loop: false });
+      pushFx({ kind: "dodged", how: "block" });
     } else if (ev.kind === "heavy_land" || ev.kind === "upper_land") {
       resetChain();
       heavyTellUntil = 0;
@@ -2653,7 +2658,7 @@ function syncScrapFightUnsafe(input: {
       if (ev.kind === "upper_land") lossCauses.held += 1;
       else lossCauses.big += 1;
       contactCall = { text: ev.kind === "upper_land" ? "UPPERCUT · YOU HELD BLOCK TOO LONG"
-        : guardDown ? "BIG SWING · CANNOT BE BLOCKED" : "BIG SWING · YOU DID NOT DODGE", side: 0, at: input.nowMs };
+        : guardDown ? "BIG SWING · TOO TIRED TO BLOCK" : "BIG SWING · HOLD BLOCK NEXT TIME", side: 0, at: input.nowMs };
       impactLocal = { x: 0, y: -0.42 };
       impactAt = input.nowMs;
       impactHoldMs = 0;
@@ -2957,9 +2962,9 @@ function syncScrapFightUnsafe(input: {
       : showPaused
         ? ""
         : input.nowMs < heavyTellUntil
-          ? "DODGE"
+          ? "BIG SWING"
           : input.nowMs < upperTellUntil
-          ? "STEP BACK"
+          ? "LET GO OF BLOCK"
           : (incoming || blockSoon) && !guardDown
             ? "HOLD SHIFT"
             : outsideStrikeRange ? "STEP IN"

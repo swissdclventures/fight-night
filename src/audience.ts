@@ -1,4 +1,8 @@
-import { AvatarBase, engine, InputAction, inputSystem, PlayerIdentityData, Transform } from '@dcl/sdk/ecs'
+import {
+  AvatarAnchorPointType, AvatarAttach, AvatarBase, Billboard, BillboardMode, engine, type Entity, InputAction, inputSystem,
+  PlayerIdentityData, TextShape, Transform
+} from '@dcl/sdk/ecs'
+import { Color4, Vector3 } from '@dcl/sdk/math'
 import { MessageBus } from '@dcl/sdk/message-bus'
 import { triggerSceneEmote } from '~system/RestrictedActions'
 import {
@@ -19,6 +23,50 @@ let state = emptyAudience()
 let feed: { text: string; at: number }[] = []
 let surgeCall: { text: string; at: number } | null = null
 let lastSentAt = -Infinity
+
+const BUBBLE_MS = 2000
+const BUBBLE_TEXT: Record<AudienceKind, string> = { cheer: 'YEAH!', boo: 'BOOO!', clap: 'CLAP CLAP!', celebrate: 'WOOO!' }
+const BUBBLE_TINT: Record<AudienceKind, Color4> = {
+  cheer: Color4.create(.96, .93, .86, 1), boo: Color4.create(.86, .1, .06, 1),
+  clap: Color4.create(.96, .93, .86, 1), celebrate: Color4.create(1, .78, .3, 1)
+}
+const bubbles = new Map<string, { anchor: Entity; text: Entity; at: number }>()
+
+function showBubble(id: string, kind: AudienceKind, now: number): void {
+  const old = bubbles.get(id)
+  if (old) {
+    engine.removeEntity(old.text)
+    engine.removeEntity(old.anchor)
+  }
+  const anchor = engine.addEntity()
+  AvatarAttach.create(anchor, {
+    avatarId: id === localQueueId() ? undefined : id, anchorPointId: AvatarAnchorPointType.AAPT_NAME_TAG
+  })
+  const text = engine.addEntity()
+  Transform.create(text, { parent: anchor, position: Vector3.create(0, .42, 0) })
+  Billboard.create(text, { billboardMode: BillboardMode.BM_Y })
+  TextShape.create(text, {
+    text: BUBBLE_TEXT[kind], fontSize: 3.2, textColor: BUBBLE_TINT[kind],
+    outlineWidth: .22, outlineColor: { r: .03, g: 0, b: 0 }
+  })
+  bubbles.set(id, { anchor, text, at: now })
+}
+
+function tickBubbles(now: number): void {
+  for (const [id, bubble] of bubbles) {
+    const age = now - bubble.at
+    if (age >= BUBBLE_MS) {
+      engine.removeEntity(bubble.text)
+      engine.removeEntity(bubble.anchor)
+      bubbles.delete(id)
+      continue
+    }
+    const pop = Math.min(1, age / 140) * Math.min(1, (BUBBLE_MS - age) / 300)
+    const transform = Transform.getMutable(bubble.text)
+    transform.position = Vector3.create(0, .42 + age / 4000, 0)
+    transform.scale = Vector3.create(pop, pop, pop)
+  }
+}
 
 function nameOf(id: string): string {
   for (const [entity, identity] of engine.getEntitiesWith(PlayerIdentityData)) {
@@ -43,6 +91,7 @@ function receive(id: string, name: string, kind: AudienceKind, now: number): voi
   feed = [...feed.filter(line => now - line.at < AUDIENCE_FEED_MS), { text: audienceLine(name, kind), at: now }].slice(-AUDIENCE_FEED_LINES)
   if (result.surge) surgeCall = { text: result.surge === 'up' ? 'THE CROWD GOES WILD' : 'THE CROWD TURNS', at: now }
   answerAudience(kind, result.surge !== null)
+  showBubble(id, kind, now)
 }
 
 export function audienceReact(kind: AudienceKind): void {
@@ -69,6 +118,7 @@ export function audienceView(now: number) {
 }
 
 function tick(): void {
+  tickBubbles(Date.now())
   const active = watchingAFight()
   KEYS.forEach((action, index) => {
     const down = inputSystem.isPressed(action)

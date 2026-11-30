@@ -26,7 +26,7 @@ import { LANDLORD_LAST_STAND_HP, LANDLORD_LEVELS, LANDLORD_PHASE_CALL, landlordB
 import { LAST_RESORT_SHOTS, resortLandlordStage, showdownDeadline } from '@shared/pit-last-resort'
 import { type ScrapCue } from '@shared/scrap-fight'
 import { SCRAP_BAR } from '@shared/scrap-bar'
-import { SCRAP_DRINK_KEY, SCRAP_LEAVE_KEY, scrapLegendAlpha } from '@shared/scrap-controls'
+import { SCRAP_DODGE_ENABLED, SCRAP_DRINK_KEY, SCRAP_HOOKS_ENABLED, SCRAP_LEAVE_KEY, scrapLegendAlpha } from '@shared/scrap-controls'
 import type { ScrapHookSide } from '@shared/scrap-moves'
 import { controlLegend, gameBar, roundTouchBackground, setHudScale, touchButton } from './scrap-hud-kit'
 import { scrapTouchControls } from './scrap-platform'
@@ -300,8 +300,8 @@ function pistolCall(nowMs: number, touch: boolean) {
 function drinkCall(nowMs: number, touch: boolean) {
   const offer = scrapDrinkOffer()
   if (!offer) return pistolCall(nowMs, touch)
-  const beer = offer.kind === 'beer'
-  const tint = beer ? Color4.create(1, .75, .31, 1) : Color4.create(.51, .87, 1, 1)
+  const burger = offer.kind === 'burger'
+  const tint = burger ? Color4.create(1, .75, .31, 1) : Color4.create(.51, .87, 1, 1)
   if (!canReachScrapDrink()) return null
   const beat = 1 + .05 * Math.abs(Math.sin(nowMs / 170))
   return (
@@ -310,10 +310,10 @@ function drinkCall(nowMs: number, touch: boolean) {
       flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none'
     }}>
       <UiEntity onMouseDown={touch ? () => requestScrapDrink(offer) : undefined} uiTransform={{
-        height: Math.round((touch ? 54 : px(56)) * beat), padding: { left: 14, right: 18 }, flexDirection: 'row', alignItems: 'center',
+        height: Math.round((touch ? 72 : px(56)) * beat), padding: { left: 16, right: 22 }, flexDirection: 'row', alignItems: 'center',
         pointerFilter: touch ? 'block' : 'none'
       }} uiBackground={panelBg(Color4.create(.07, .05, .04, .92))}>
-        <UiEntity uiTransform={{ width: touch ? 40 : px(42), height: touch ? 40 : px(42), margin: { right: 10 }, pointerFilter: 'none' }}
+        <UiEntity uiTransform={{ width: touch ? 56 : px(42), height: touch ? 56 : px(42), margin: { right: 12 }, pointerFilter: 'none' }}
           uiBackground={{ texture: { src: `images/pickup-${offer.kind}.png` }, textureMode: 'stretch', color: Color4.White() }} />
         {!touch ? (
           <UiEntity uiTransform={{ height: px(38), minWidth: px(38), margin: { right: 10 }, alignItems: 'center',
@@ -322,7 +322,7 @@ function drinkCall(nowMs: number, touch: boolean) {
               uiTransform={{ padding: { left: 5, right: 5 } }} />
           </UiEntity>
         ) : null}
-        <Label value={beer ? 'DRINK BEER' : 'DRINK ENERGY'} fontSize={touch ? 20 : px(26)} color={tint}
+        <Label value={`${touch ? 'TAP · ' : ''}${burger ? 'EAT BURGER' : 'DRINK ENERGY'}`} fontSize={touch ? 26 : px(26)} color={tint}
           uiTransform={{ pointerFilter: 'none' }} />
       </UiEntity>
     </UiEntity>
@@ -368,31 +368,14 @@ function phaseCall(s: Hud) {
   )
 }
 
-function patternHint(s: Hud, touch: boolean) {
-  if (!s.bossFight || !s.patternRead || s.knockdowns > s.phase) return null
-  const age = s.phase === 0 ? s.fightMs : s.phaseAgeMs - 2600
-  const life = 6500
-  if (age < 0 || age > life) return null
-  const alpha = Math.min(1, (life - age) / 600)
-  return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: touch ? 150 : '19%', left: 0 }, width: '100%',
-      flexDirection: 'row', justifyContent: 'center', pointerFilter: 'none' }}>
-      <UiEntity uiTransform={{ maxWidth: '94%', padding: { top: 5, bottom: 5, left: 14, right: 14 }, pointerFilter: 'none' }}
-        uiBackground={panelBg(Color4.create(.06, .04, .035, .86 * alpha))}>
-        <Label value={`HIS PATTERN  ·  ${s.patternRead.toUpperCase()}`} fontSize={touch ? 13 : px(19)}
-          color={Color4.create(.96, .93, .86, alpha)} />
-      </UiEntity>
-    </UiEntity>
-  )
-}
-
 function instructionText(raw: string, touch: boolean): string {
   if (raw === 'HOLD SHIFT') return touch ? 'HOLD BLOCK' : 'BLOCK  ·  HOLD SHIFT'
   if (raw === 'FINISH') return touch ? 'TAP FINISH' : 'TAP E TO FINISH'
   if (raw === 'GROUND KICK') return touch ? 'TAP KICK' : 'TAP E TO KICK'
   if (raw === 'FOLLOW WITH HOOK') return touch ? 'TAP A HOOK' : 'PRESS 1 OR 2 TO COMBO'
   if (raw === 'FOLLOW WITH PUNCH') return touch ? 'TAP PUNCH TO COMBO' : 'TAP F TO COMBO'
-  if (raw === 'DODGE') return touch ? 'DODGE!' : 'DODGE  ·  A or D'
+  if (raw === 'BIG SWING') return touch ? 'BIG SWING · HOLD BLOCK' : 'BIG SWING  ·  HOLD SHIFT'
+  if (raw === 'LET GO OF BLOCK') return touch ? 'LET GO OF BLOCK' : 'LET GO OF SHIFT'
   if (raw === 'HIT NOW') return 'PUNCH NOW'
   if (raw === 'COUNTER') return 'COUNTER  ·  PUNCH NOW'
   return raw
@@ -418,8 +401,8 @@ function touchPad(s: Hud) {
     <UiEntity key="scrap-touch" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 },
       width: '100%', height: '100%', pointerFilter: 'none' }}>
       {s.bossFight ? (
-        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 46, left: '50%' }, margin: { left: -56 },
-          width: 112, height: 44, justifyContent: 'center', alignItems: 'center', pointerFilter: 'block' }}
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 160, right: 16 },
+          width: 132, height: 44, justifyContent: 'center', alignItems: 'center', pointerFilter: 'block' }}
           uiBackground={buttonBg(s.breakaway)}
           onMouseDown={scrapUiBreakaway}>
           <Label value={s.breakaway ? 'FACE HIM' : 'LOOK AROUND'} fontSize={16} color={UI.text}
@@ -428,8 +411,8 @@ function touchPad(s: Hud) {
       ) : null}
       <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: '43%', left: 14 }, flexDirection: 'column',
         pointerFilter: 'none' }}>
-        {touchButton('t-dodge', 'DODGE', narrow ? 76 : 100, scrapUiDodge)}
-        {touchButton('t-guard', 'BLOCK', narrow ? 92 : 124, () => scrapUiGuard(true), () => scrapUiGuard(false))}
+        {SCRAP_DODGE_ENABLED ? touchButton('t-dodge', 'DODGE', narrow ? 76 : 100, scrapUiDodge) : null}
+        {touchButton('t-guard', 'BLOCK', narrow ? 104 : 136, () => scrapUiGuard(true), () => scrapUiGuard(false))}
       </UiEntity>
       <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: '43%', right: 14 },
         width: narrow ? (quick + 14) * 2 : (quick + 14) * 2 + punch + 14,
@@ -440,10 +423,12 @@ function touchPad(s: Hud) {
           {touchButton('t-upper', 'HEAVY', quick, () => scrapUiPunchStart('uppercut'))}
           {touchButton('t-punch', 'PUNCH', punch, () => scrapUiPunchStart())}
         </UiEntity>
-        <UiEntity uiTransform={{ flexDirection: 'row', pointerFilter: 'none' }}>
-          {hookButton('left')}
-          {hookButton('right')}
-        </UiEntity>
+        {SCRAP_HOOKS_ENABLED ? (
+          <UiEntity uiTransform={{ flexDirection: 'row', pointerFilter: 'none' }}>
+            {hookButton('left')}
+            {hookButton('right')}
+          </UiEntity>
+        ) : null}
       </UiEntity>
     </UiEntity>
   )
@@ -470,7 +455,7 @@ function victoryView(age: number) {
   const lines: SlamLine[] = slam.key === 'title' ? [{ text: 'YOU BEAT', size: Math.round(big * .6) }, { text: 'THE LANDLORD', size: big, color: BLOOD }]
     : slam.key === 'level' ? [{ text: `LEVEL ${stats.level}`, size: Math.round(big * 1.2), color: BLOOD }, { text: 'BEATEN', size: Math.round(big * .6) }]
     : slam.key === 'time' ? [{ text: time, size: Math.round(big * 1.2) }, { text: 'YOUR TIME', size: small, color: BLOOD }]
-    : slam.key === 'hits' ? [{ text: `${stats.hits} HITS`, size: big }, { text: `${stats.kicks} KICKS ON THE FLOOR · ${stats.drinks} DRINKS`, size: small, color: BLOOD }]
+    : slam.key === 'hits' ? [{ text: `${stats.hits} HITS`, size: big }, { text: `${stats.kicks} KICKS ON THE FLOOR · ${stats.drinks} PICKUPS`, size: small, color: BLOOD }]
     : stats.level >= LANDLORD_LEVELS ? [{ text: 'TOP LEVEL', size: big, color: BLOOD }, { text: 'COME BACK AND BEAT YOUR TIME', size: small }]
     : [{ text: 'NEXT TIME', size: Math.round(big * .6) }, { text: `LEVEL ${stats.level + 1}`, size: Math.round(big * 1.2), color: BLOOD }]
   return slamBlock(lines, slam.alpha, slam.scale, { bottom: '9%' })
@@ -554,10 +539,9 @@ export function ScrapFightRoot() {
       {pickupGuides(nowMs, touch)}
       {drinkPickupHud(nowMs)}
       {phaseCall(s)}
-      {patternHint(s, touch)}
       {contactCallView(nowMs, touch)}
 
-      {s.heavyTell ? bigCall(touch ? 'DODGE!' : 'DODGE  ·  A or D', Color4.create(0.82, 0.1, 0.07, 0.94), '40%',
+      {s.heavyTell ? bigCall(touch ? 'BIG SWING · HOLD BLOCK' : 'BIG SWING  ·  HOLD SHIFT', Color4.create(0.82, 0.1, 0.07, 0.94), '40%',
         Math.round((touch ? 40 : px(52)) * pulse), true) : null}
       {s.upperTell && !s.heavyTell ? bigCall(touch ? 'RELEASE BLOCK' : 'LET GO OF SHIFT', Color4.create(0.82, 0.14, 0.1, 0.94), '40%',
         Math.round((touch ? 34 : px(44)) * pulse), true) : null}

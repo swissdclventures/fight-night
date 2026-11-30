@@ -11,6 +11,8 @@ export const LANDLORD_PHASE_CALL = ['', 'NOW HE IS ANGRY', 'LAST STAND'] as cons
 export const LANDLORD_LEVELS = 10
 export const LANDLORD_FIRST_HP = 15
 const HARDEST = { pace: .76, damage: 1.8, health: 1.8, count: 4 }
+const EARLY_DAMAGE = [.6, .68, .8, .92] as const
+const EARLY_HEALTH = [.8, .85, .95, 1] as const
 
 export interface LandlordLevel { level: number; pace: number; damage: number; health: number; count: number }
 
@@ -19,7 +21,8 @@ export function landlordLevel(level: number): LandlordLevel {
   const climb = (rung - 1) / (LANDLORD_LEVELS - 1)
   const toward = (hardest: number, from = 1): number => from + (hardest - from) * climb
   return {
-    level: rung, pace: toward(HARDEST.pace), damage: toward(HARDEST.damage), health: toward(HARDEST.health),
+    level: rung, pace: toward(HARDEST.pace), damage: toward(HARDEST.damage) * (EARLY_DAMAGE[rung - 1] ?? 1),
+    health: toward(HARDEST.health) * (EARLY_HEALTH[rung - 1] ?? 1),
     count: Math.round(toward(HARDEST.count, LANDLORD_KNOCKDOWN_COUNT))
   }
 }
@@ -45,7 +48,7 @@ const patterns: readonly ScrapPattern[] = [
   },
   {
     id: 'boss',
-    read: 'two jabs, a cross, then the big one: dodge it and he is wide open',
+    read: 'two jabs, a cross, then the big one: block it and he is wide open',
     beats: [
       { kind: 'tell', ms: 1300 },
       { kind: 'jab', ms: 640 },
@@ -59,7 +62,7 @@ const patterns: readonly ScrapPattern[] = [
   },
   {
     id: 'boss',
-    read: 'he swings wild: every big one you dodge leaves him open',
+    read: 'he swings wild: every big one you block leaves him open',
     beats: [
       { kind: 'cross', ms: 700 },
       { kind: 'heavy', ms: 1080 },

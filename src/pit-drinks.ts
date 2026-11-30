@@ -19,9 +19,9 @@ function part(parent: Entity, y: number, width: number, height: number, top: num
 export function createDrink(parent: Entity, kind: PitDrink): Entity {
   const root = engine.addEntity()
   Transform.create(root, { parent })
-  if (kind === 'beer') {
+  if (kind === 'burger') {
     GltfContainer.create(root, {
-      src: 'models/scrap/beer-cup.glb',
+      src: 'models/scrap/burger.glb',
       visibleMeshesCollisionMask: ColliderLayer.CL_NONE,
       invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
     })
@@ -51,7 +51,7 @@ export interface DrinkView {
 }
 
 export function makeDrinkView(parent: Entity, grip: Entity): DrinkView {
-  const cup = { beer: createDrink(parent, 'beer'), energy: createDrink(parent, 'energy') }
+  const cup = { burger: createDrink(parent, 'burger'), energy: createDrink(parent, 'energy') }
   const drops = Array.from({ length: 7 }, () => part(parent, 0, .008, .014, .4, .5, paper))
   const view = { cup, drops, grip }
   poseDrinkView(view, null, 0)
@@ -64,7 +64,7 @@ function ease(t: number): number {
 }
 
 export function poseDrinkView(view: DrinkView, drink: PitDrink | null, age: number): void {
-  showCup(view.cup.beer, drink === 'beer')
+  showCup(view.cup.burger, drink === 'burger')
   showCup(view.cup.energy, drink === 'energy')
   const inHand = drink && age < PIT_DRINK_MS
   if (VisibilityComponent.getOrNull(view.grip)?.visible !== !!inHand) {
@@ -73,21 +73,22 @@ export function poseDrinkView(view: DrinkView, drink: PitDrink | null, age: numb
   if (inHand) {
     const cup = Transform.getMutable(view.cup[drink])
     const lift = ease(age / 230) * ease((PIT_DRINK_MS - age) / 190)
-    const beer = drink === 'beer'
-    const tip = ease((age - (beer ? 235 : 125)) / 195) * ease((PIT_DRINK_MS - 125 - age) / 130)
-    cup.position = beer ? Vector3.create(.32 - .20 * lift, -.34 + .32 * lift, .64 - .13 * lift)
+    const burger = drink === 'burger'
+    const tip = ease((age - (burger ? 200 : 125)) / 170) * ease((PIT_DRINK_MS - 125 - age) / 130)
+    const chomp = burger ? .018 * tip * Math.abs(Math.sin(age / 70)) : 0
+    cup.position = burger ? Vector3.create(.3 - .26 * lift, -.34 + .3 * lift - chomp, .62 - .24 * lift + chomp)
       : Vector3.create(.43 * (1 - lift), -.37 + .4 * lift, .66 - .18 * lift)
-    cup.rotation = Quaternion.fromEulerDegrees((beer ? 88 : -106) * tip,
-      beer ? 193 - 9 * tip : 6 * (1 - lift), beer ? 9 * (1 - lift) : -9 * (1 - lift))
+    cup.rotation = burger ? Quaternion.fromEulerDegrees(-18 * tip - 10, 8 * (1 - lift), 10 * (1 - lift))
+      : Quaternion.fromEulerDegrees(-106 * tip, 6 * (1 - lift), -9 * (1 - lift))
     const grip = Transform.getMutable(view.grip)
-    const hold = beer ? Vector3.rotate(Vector3.create(-.115, -.043, -.034), cup.rotation)
+    const hold = burger ? Vector3.rotate(Vector3.create(.05, -.07, -.01), cup.rotation)
       : Vector3.create(.11, -.086, .035)
     grip.position = Vector3.add(cup.position, hold)
     grip.rotation = Quaternion.fromEulerDegrees(-29 + 27 * tip, -18, -18 - 24 * tip)
     grip.scale = Vector3.create(.88, .88, .88)
   }
   for (const [i, entity] of view.drops.entries()) {
-    const fly = (age - (drink === 'beer' ? 395 : 310) - i * 24) / 155
+    const fly = (age - (drink === 'burger' ? 330 : 310) - i * 24) / 155
     const splash = !!inHand && fly >= 0 && fly < 1
     if (VisibilityComponent.getOrNull(entity)?.visible !== splash) {
       VisibilityComponent.createOrReplace(entity, { visible: splash })

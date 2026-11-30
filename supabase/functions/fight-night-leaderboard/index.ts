@@ -46,17 +46,25 @@ function database(path: string, body?: object): Promise<Response> {
 async function signedWallet(request: Request, path: string, body: string): Promise<string | null> {
   const rawMetadata = request.headers.get('x-identity-metadata')
   const rawTime = request.headers.get('x-identity-timestamp')
-  if (!rawMetadata || rawMetadata.length > 4096 || !rawTime || !/^\d{13}$/.test(rawTime) ||
-    Math.abs(Date.now() - Number(rawTime)) > MAX_SIGNATURE_AGE_MS) return null
+  const reject = (reason: string): null => {
+    console.warn(`fight-night signature rejected: ${reason}`)
+    return null
+  }
+  if (!rawMetadata || rawMetadata.length > 4096 || !rawTime || !/^\d{13}$/.test(rawTime)) return reject('headers')
+  if (Math.abs(Date.now() - Number(rawTime)) > MAX_SIGNATURE_AGE_MS) return reject('timestamp')
   try {
     const metadata = JSON.parse(rawMetadata)
-    if (metadata?.signer !== 'decentraland-kernel-scene' || metadata.isGuest !== false ||
-      metadata.tld !== 'org' || metadata.network !== 'mainnet' ||
-      String(metadata.realm?.serverName ?? metadata.realmName ?? '').toLowerCase() !== WORLD) return null
+    if (metadata?.signer !== 'decentraland-kernel-scene') return reject('signer')
+    if (metadata.isGuest === true) return reject('guest')
+    if ((metadata.tld ?? 'org') !== 'org' || (metadata.network ?? 'mainnet') !== 'mainnet') return reject('network')
+    const realms = [metadata.realm?.serverName, metadata.realmName].map(value => String(value ?? '').toLowerCase())
+    if (!realms.includes(WORLD)) return reject('realm')
 
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))
-    const hashHex = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
-    if (metadata.hashPayload !== hashHex) return null
+    if (metadata.hashPayload !== undefined) {
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))
+      const hashHex = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+      if (metadata.hashPayload !== hashHex) return reject('payload')
+    }
 
     const chain: AuthChain = []
     for (let i = 0; i < 8; i++) {
@@ -64,7 +72,7 @@ async function signedWallet(request: Request, path: string, body: string): Promi
       if (!link) break
       chain.push(JSON.parse(link))
     }
-    if (chain.length < 3) return null
+    if (chain.length < 3) return reject('chain')
     const signed = `${request.method.toLowerCase()}:${path.toLowerCase()}:${rawTime}:${rawMetadata}`
     const grant = { service: 'fight-night-leaderboard', operation: 'write', resource: WORLD }
     let checked = await Authenticator.authorizeSignature(signed, chain, provider, grant)
@@ -72,9 +80,10 @@ async function signedWallet(request: Request, path: string, body: string): Promi
       checked = await Authenticator.authorizeSignature(signed.toLowerCase(), chain, provider, grant)
     }
     const owner = Authenticator.ownerAddress(chain).toLowerCase()
-    return checked.ok && /^0x[0-9a-f]{40}$/.test(owner) ? owner : null
+    if (!checked.ok) return reject('signature')
+    return /^0x[0-9a-f]{40}$/.test(owner) ? owner : reject('owner')
   } catch {
-    return null
+    return reject('parse')
   }
 }
 

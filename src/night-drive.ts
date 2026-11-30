@@ -98,6 +98,34 @@ function playEmote(friend: Entity, expression: string): void {
   avatar.expressionTriggerTimestamp = ++expressionStamp
 }
 
+const FRIEND_CHEER: readonly [number, string][] = [
+  [0, 'emotes/audience_cheer_emote.glb'], [3_200, 'handsair'], [6_800, 'emotes/audience_cheer_emote.glb'], [10_400, 'idle']
+]
+let cheerStartedAt = 0
+let cheerStep = 0
+
+function tickFriendCheer(): void {
+  const friend = ringsidePresence?.friend
+  if (!friend || !AvatarShape.has(friend)) {
+    engine.removeSystem(tickFriendCheer)
+    return
+  }
+  const age = Date.now() - cheerStartedAt
+  while (cheerStep < FRIEND_CHEER.length && age >= FRIEND_CHEER[cheerStep]![0]) {
+    playEmote(friend, FRIEND_CHEER[cheerStep]![1])
+    cheerStep += 1
+  }
+  if (cheerStep >= FRIEND_CHEER.length) engine.removeSystem(tickFriendCheer)
+}
+
+export function cheerFriendForWin(): void {
+  if (!ringsidePresence || cheerStep > 0 && cheerStep < FRIEND_CHEER.length) return
+  cheerStartedAt = Date.now()
+  cheerStep = 0
+  engine.removeSystem(tickFriendCheer)
+  engine.addSystem(tickFriendCheer)
+}
+
 function pinDriver(friend: Entity): void {
   Tween.setMove(friend, driverSeat, driverSeat, SEAT_LOCK_MS, EasingFunction.EF_LINEAR)
 }

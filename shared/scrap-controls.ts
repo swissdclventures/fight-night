@@ -6,11 +6,15 @@ export interface ScrapControlHint {
   wide?: boolean;
 }
 
+export const SCRAP_DODGE_ENABLED = false;
+export const SCRAP_HOOKS_ENABLED = false;
+
+export type ScrapTouchAction = "BLOCK" | "PUNCH" | "HEAVY" | "KICK";
+export const SCRAP_TOUCH_ACTIONS: readonly ScrapTouchAction[] = ["BLOCK", "KICK", "HEAVY", "PUNCH"];
+
 export const SCRAP_CONTROL_HINTS: readonly ScrapControlHint[] = [
   { caps: ["CLICK", "F"], label: "PUNCH" },
-  { caps: ["1", "2"], label: "HOOKS" },
   { caps: ["SHIFT"], label: "BLOCK" },
-  { caps: ["A", "D"], label: "DODGE" },
   { caps: ["SPACE"], label: "HEAVY" },
   { caps: ["E"], label: "KICK" },
 ];
@@ -29,7 +33,7 @@ export const SCRAP_COMBO_NAME_MS = 900;
 export function scrapComboFollowup(move: ScrapMoveKind | null): "punch" | "hook" | null {
   if (!move) return null;
   if (scrapHookSide(move)) return "punch";
-  return move === "jab" || move === "cross" ? "hook" : null;
+  return SCRAP_HOOKS_ENABLED && (move === "jab" || move === "cross") ? "hook" : null;
 }
 
 export const SCRAP_LEGEND_FULL_MS = 14000;

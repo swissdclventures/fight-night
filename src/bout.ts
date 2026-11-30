@@ -34,6 +34,7 @@ import { showEventsFrom } from '@shared/pit-show'
 import { tickRingsideShow } from './ringside-show'
 import { watchFighter } from './fighter-proxy'
 import { presentVictory } from './victory-fx'
+import { cheerFriendForWin } from './night-drive'
 import { startDefeatShow, stopDefeatShow } from './defeat-fx'
 import { setFightIntensity } from './fight-night-sound'
 import { playerLevel, recordLeaderboardStart, recordLeaderboardWin, tickLeaderboard, type LeaderboardAttempt } from './leaderboard'
@@ -77,6 +78,7 @@ const FELL_NOTICE_MS = 5000
 let nextSpectatorMove = 0
 let sideSession: ScrapSession | null = null
 let sideResolvedAt = 0
+let friendCheered = false
 
 function newSession(turn: Pick<PitTurn, 'id' | 'number' | 'used'>, nowMs: number): ScrapSession {
   return {
@@ -385,6 +387,11 @@ function tick(dt: number): void {
   presentFloorDrink(drink, drink !== null)
   presentLastResortCrowd(resort, resort?.phase === 'offer')
   const victory = scrapVictoryFrame(nowMs)
+  if (victory && !friendCheered) {
+    friendCheered = true
+    cheerFriendForWin()
+  }
+  if (!victory) friendCheered = false
   presentVictory(victory)
   setArenaFirstPerson(session.phase === 'fight' && !resort?.result && !scrapFightIntroOn())
   setWatchCamera(false)
@@ -404,7 +411,7 @@ function tick(dt: number): void {
     return
   }
   if (result && session.phase === 'fight') {
-    if (result === 'player_win') recordLeaderboardWin(leaderboardAttempt, scrapVictoryStats().ms)
+    if (result === 'player_win') recordLeaderboardWin(leaderboardAttempt, scrapVictoryStats().ms, scrapBossLevel())
     session = { ...session, phase: 'resolve', outcome: result }
     resolveAt = nowMs + (result === 'player_win' ? WIN_HOLD_MS : RESULT_HOLD_MS)
   }

@@ -18,6 +18,7 @@ import {
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { CENTRE_X, CENTRE_Z, DECK_RADIUS_M, DECK_Y, FIGHT_FLOOR_Y } from './layout'
 import { nightDriveView } from './night-drive'
+import { scrapPlatformKnown, scrapTouchControls } from './plugins/scrap-platform'
 
 const DECK_THICK_M = 1.6
 let resortLighting = false
@@ -194,6 +195,9 @@ function islandMist(): void {
 }
 
 let barrels = 0
+const crackles: Entity[] = []
+const PHONE_NIGHT_TIME_S = 81_000
+const PHONE_FIRE_VOLUME = .3
 
 function barrel(dx: number, dz: number): void {
   const crackle = engine.addEntity()
@@ -202,6 +206,7 @@ function barrel(dx: number, dz: number): void {
     audioClipUrl: 'sounds/pit/barrel-fire.mp3', playing: true, loop: true, global: false, volume: 1,
     currentTime: barrels++ * 2.1
   })
+  crackles.push(crackle)
   const drum = engine.addEntity()
   Transform.create(drum, { position: at(dx, DECK_Y + 0.45, dz), scale: Vector3.create(0.62, 0.9, 0.62) })
   MeshRenderer.setCylinder(drum, 0.5, 0.5)
@@ -308,8 +313,20 @@ function setOpenNight(): void {
   EnvironmentFog.createOrReplace(engine.RootEntity, { color: color(.009, .012, .018), density: .0105 })
 }
 
+function tunePhone(): void {
+  if (!scrapPlatformKnown()) return
+  engine.removeSystem(tunePhone)
+  if (!scrapTouchControls()) return
+  SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: PHONE_NIGHT_TIME_S })
+  for (const crackle of crackles) {
+    const source = AudioSource.getMutableOrNull(crackle)
+    if (source) source.volume = PHONE_FIRE_VOLUME
+  }
+}
+
 export function buildArena(): void {
   setOpenNight()
+  engine.addSystem(tunePhone)
   deck()
   ground = arenaModel('models/arena/asphalt.glb', FIGHT_FLOOR_Y)
   engine.addSystem(tickQuake)

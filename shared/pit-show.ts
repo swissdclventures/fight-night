@@ -27,7 +27,7 @@ export type ShowEvent =
   | { k: 'hurt'; heavy: boolean }
   | { k: 'hit'; clean: boolean }
   | { k: 'combo'; hits: 2 | 3 }
-  | { k: 'drink'; drink: 'beer' | 'energy' }
+  | { k: 'drink'; drink: 'burger' | 'energy' }
   | { k: 'phase'; phase: 1 | 2 }
 
 export interface StampedShowEvent { n: number; e: ShowEvent }
@@ -55,7 +55,7 @@ export function showEventsFrom(effects: readonly ShowSource[]): ShowEvent[] {
     } else if (fx.kind === 'hurt') out.push({ k: 'hurt', heavy: fx.heavy === true })
     else if (fx.kind === 'landed') out.push({ k: 'hit', clean: fx.tier === 'turbo' })
     else if (fx.kind === 'combo') out.push({ k: 'combo', hits: fx.hits === 3 ? 3 : 2 })
-    else if (fx.kind === 'drank') out.push({ k: 'drink', drink: fx.drink === 'energy' ? 'energy' : 'beer' })
+    else if (fx.kind === 'drank') out.push({ k: 'drink', drink: fx.drink === 'energy' ? 'energy' : 'burger' })
     else if (fx.kind === 'enrage') out.push({ k: 'phase', phase: fx.phase === 2 ? 2 : 1 })
     else if (fx.kind === 'knockdown') out.push({ k: 'down' })
     else if (fx.kind === 'ground_kick') out.push({ k: 'kick' })
@@ -85,7 +85,7 @@ export function readShowEvent(raw: unknown): ShowEvent | null {
   if (k === 'hurt' && typeof value.heavy === 'boolean') return { k, heavy: value.heavy }
   if (k === 'hit' && typeof value.clean === 'boolean') return { k, clean: value.clean }
   if (k === 'combo' && (value.hits === 2 || value.hits === 3)) return { k, hits: value.hits }
-  if (k === 'drink' && (value.drink === 'beer' || value.drink === 'energy')) return { k, drink: value.drink }
+  if (k === 'drink' && (value.drink === 'burger' || value.drink === 'energy')) return { k, drink: value.drink }
   if (k === 'phase' && (value.phase === 1 || value.phase === 2)) return { k, phase: value.phase }
   return null
 }
@@ -121,7 +121,7 @@ export function showCall(event: ShowEvent, fighter: string): ShowCall | null {
     case 'hurt': return event.heavy ? { text: `${name} IS ROCKED`, size: 'small', tone: 'bad', holdMs: 1300 } : null
     case 'hit': return event.clean ? { text: 'CLEAN HIT', size: 'small', tone: 'good', holdMs: 1000 } : null
     case 'combo': return { text: `COMBO ×${event.hits}`, size: 'small', tone: 'good', holdMs: 1400 }
-    case 'drink': return { text: `${name} DRINKS ${event.drink === 'beer' ? 'A BEER' : 'AN ENERGY DRINK'}`, size: 'small', tone: 'plain', holdMs: 1800 }
+    case 'drink': return { text: event.drink === 'burger' ? `${name} EATS A BURGER` : `${name} DRINKS AN ENERGY DRINK`, size: 'small', tone: 'plain', holdMs: 1800 }
     case 'phase': return { text: event.phase === 2 ? 'LAST STAND' : 'NOW HE IS ANGRY', size: 'big', tone: 'bad', holdMs: 2600 }
     case 'down': return { text: 'KNOCKDOWN!', size: 'big', tone: 'good', holdMs: 2600 }
     case 'kick': return { text: 'GROUND KICK', size: 'small', tone: 'good', holdMs: 900 }

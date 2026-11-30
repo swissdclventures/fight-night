@@ -2,6 +2,7 @@ import { getExplorerInformation } from '~system/Runtime'
 
 let touch = false
 let asked = false
+let known = false
 
 async function loadPlatform(): Promise<void> {
   try {
@@ -13,6 +14,7 @@ async function loadPlatform(): Promise<void> {
     console.log(`[scrap] platform probe failed, assuming keyboard: ${String(err)}`)
     touch = false
   }
+  known = true
 }
 
 export function scrapTouchControls(): boolean {
@@ -23,7 +25,13 @@ export function scrapTouchControls(): boolean {
   return touch
 }
 
+export function scrapPlatformKnown(): boolean {
+  scrapTouchControls()
+  return known
+}
+
 export function setScrapTouchControls(value: boolean): void {
   asked = true
+  known = true
   touch = value
 }

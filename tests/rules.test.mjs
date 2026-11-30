@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
-import { AVERAGE, manyBouts, SHARP, SLOPPY } from './bout-bot.mjs'
+import { AVERAGE, manyBouts, NEWCOMER, SHARP, SLOPPY } from './bout-bot.mjs'
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const out = mkdtempSync(join(tmpdir(), 'fight-night-rules-'))
@@ -144,7 +144,7 @@ test('fight effects become spectator events', () => {
   const events = show.showEventsFrom([
     { kind: 'stance' }, { kind: 'npc_swing' }, { kind: 'dodged', how: 'perfect' }, { kind: 'dodged', how: 'block' },
     { kind: 'dodged' }, { kind: 'dodged', how: 'slip' }, { kind: 'hurt', heavy: true }, { kind: 'landed', tier: 'turbo' },
-    { kind: 'landed', tier: 'close' }, { kind: 'combo', hits: 3 }, { kind: 'drank', drink: 'beer' }, { kind: 'enrage', phase: 2 },
+    { kind: 'landed', tier: 'close' }, { kind: 'combo', hits: 3 }, { kind: 'drank', drink: 'burger' }, { kind: 'enrage', phase: 2 },
     { kind: 'knockdown' }, { kind: 'ground_kick' }, { kind: 'ko' }, { kind: 'lost' }, { kind: 'timeout' }
   ])
   assert.deepEqual(events.map(event => event.k), [
@@ -402,10 +402,13 @@ test('every sound and image the scene names exists', () => {
   for (const path of named) assert.ok(existsSync(join(root, path)), `${path} is named in the code but is not in the folder`)
 })
 
-test('level 1 is the base fight', () => {
+test('level 1 is the gentle first fight', () => {
   const first = boss.landlordTiming(0, 1)
-  assert.deepEqual([first.speed, first.theirHp, first.jabDamage, first.crossDamage, first.heavyDamage, first.knockdownCount], [1, 15, .7, 1.2, 1.7, 7])
-  assert.deepEqual(boss.landlordBars(1), { first: 15, back: 11, last: 2 })
+  assert.deepEqual([first.speed, first.theirHp, first.knockdownCount], [1, 12, 7])
+  for (const [got, want] of [[first.jabDamage, .42], [first.crossDamage, .72], [first.heavyDamage, 1.02]]) {
+    assert.ok(Math.abs(got - want) < 1e-9, `${got} != ${want}`)
+  }
+  assert.deepEqual(boss.landlordBars(1), { first: 12, back: 9, last: 2 })
   assert.deepEqual(boss.landlordTiming(0), boss.landlordTiming(0, 1))
   for (const odd of [0, -3, NaN, undefined]) assert.equal(boss.landlordLevel(odd).level, 1)
   assert.equal(boss.landlordLevel(99).level, boss.LANDLORD_LEVELS)
@@ -595,4 +598,70 @@ test('every screen speaks one type and one palette', () => {
   const bars = readFileSync(join(root, 'shared/scrap-bar.ts'), 'utf8')
   assert.ok(!/g: 1,/.test(bars), 'no green bar')
   assert.ok(!existsSync(join(root, 'fonts/alegreya-italic.ttf')))
+})
+
+test('the big swing is blocked by holding block: a small chip, then a counter', () => {
+  const timing = round(1)
+  let state = fresh(1)
+  let blocked = null
+  for (let now = START; now < START + 20_000 && !blocked; now += 50) {
+    const ticked = rules.scrapFightTick(state, now, timing, 'both', NEAR, false, Infinity)
+    state = ticked.state
+    blocked = ticked.events.find(event => event.kind === 'heavy_blocked') ?? null
+    if (blocked) {
+      assert.ok(state.counterUntilMs > now, 'a blocked big swing opens the counter window')
+    }
+    assert.ok(!ticked.events.some(event => event.kind === 'heavy_land'), 'a held block never eats the big swing')
+  }
+  assert.ok(blocked, 'the big swing was thrown and blocked')
+  assert.ok(blocked.damage <= timing.heavyDamage * .25 + 1e-9)
+})
+
+test('a newcomer who never dodges wins the first two levels', () => {
+  assert.ok(manyBouts(rules, boss, 1, NEWCOMER, 40).winRate >= .95, 'level 1')
+  assert.ok(manyBouts(rules, boss, 2, NEWCOMER, 40).winRate >= .85, 'level 2')
+  assert.ok(manyBouts(rules, boss, 4, NEWCOMER, 40).winRate < manyBouts(rules, boss, 2, NEWCOMER, 40).winRate, 'it climbs')
+})
+
+test('desktop and touch offer the same four fighting actions, no dodge and no hooks', () => {
+  const controls = readFileSync(join(root, 'shared/scrap-controls.ts'), 'utf8')
+  const ui = readFileSync(join(root, 'src/plugins/scrap-fight-ui.tsx'), 'utf8')
+  const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
+  assert.match(controls, /SCRAP_DODGE_ENABLED = false/)
+  assert.match(controls, /SCRAP_HOOKS_ENABLED = false/)
+  const hints = controls.slice(controls.indexOf('SCRAP_CONTROL_HINTS'), controls.indexOf('];', controls.indexOf('SCRAP_CONTROL_HINTS')))
+  for (const label of ['PUNCH', 'BLOCK', 'HEAVY', 'KICK']) assert.ok(hints.includes(`"${label}"`), label)
+  for (const gone of ['DODGE', 'HOOK']) assert.ok(!hints.includes(gone), gone)
+  assert.ok(!/touchButton\('t-dodge'/.test(ui.replace(/SCRAP_DODGE_ENABLED \? touchButton\('t-dodge'/, '')), 'touch dodge only behind the switch')
+  assert.ok(ui.includes('SCRAP_HOOKS_ENABLED ? ('), 'touch hooks only behind the switch')
+  assert.ok(fight.includes('if (!SCRAP_DODGE_ENABLED || !enabled || !fight || !dodge) return;'))
+  assert.ok(!/DODGE  ·  A or D|TAP DODGE|TAP A OR D/.test(ui + fight), 'no prompt asks for a dodge')
+  assert.ok(!ui.includes('HIS PATTERN'), 'no long pattern text during the fight')
+})
+
+test('the health pickup is a burger everywhere, with its own model, icon and bite', () => {
+  for (const file of ['models/scrap/burger.glb', 'images/pickup-burger.png', 'sounds/pit/eat-burger.mp3']) {
+    assert.ok(existsSync(join(root, file)), file)
+  }
+  const sources = []
+  const walk = dir => {
+    for (const name of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, name.name)
+      if (name.isDirectory()) walk(path)
+      else if (/\.(ts|tsx)$/.test(name.name)) sources.push(readFileSync(path, 'utf8'))
+    }
+  }
+  walk(join(root, 'src'))
+  walk(join(root, 'shared'))
+  assert.ok(!sources.some(source => /beer/i.test(source)), 'the health pickup is called a burger')
+  for (const gone of ['models/scrap/beer-cup.glb', 'images/pickup-beer.png', 'sounds/pit/drink-beer.mp3']) {
+    assert.ok(!existsSync(join(root, gone)), gone)
+  }
+})
+
+test('the impact marker stays hidden', () => {
+  const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
+  const paint = fight.slice(fight.indexOf('function paintImpact'), fight.indexOf('function', fight.indexOf('function paintImpact') + 10))
+  assert.ok(paint.includes('if (impactTf) impactTf.scale = HIDDEN;'), 'hidden every frame')
+  assert.ok(!/impactTf\.scale = Vector3\.create/.test(fight), 'never scaled up')
 })

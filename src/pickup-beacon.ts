@@ -4,7 +4,7 @@ import { Color3, Color4, Vector3 } from '@dcl/sdk/math'
 export interface PickupBeacon { root: Entity; motes: Entity; light: Entity; shown: string; bright: boolean }
 
 export const BEACON_TINT = {
-  beer: Color3.create(1, .72, .28),
+  burger: Color3.create(1, .72, .28),
   energy: Color3.create(.42, .85, 1),
   pistol: Color3.create(.56, 1, .3)
 } as const
@@ -33,10 +33,10 @@ export function createPickupBeacon(parent: Entity): PickupBeacon {
   Transform.create(root, { parent, scale: HIDDEN })
   const emitter = engine.addEntity()
   Transform.create(emitter, { parent: root, position: Vector3.create(0, .1, 0) })
-  ParticleSystem.create(emitter, motes(BEACON_TINT.beer, CALM.rate, false))
+  ParticleSystem.create(emitter, motes(BEACON_TINT.burger, CALM.rate, false))
   const light = engine.addEntity()
   Transform.create(light, { parent: root, position: Vector3.create(0, .7, 0) })
-  LightSource.create(light, { type: LightSource.Type.Point({}), active: false, color: BEACON_TINT.beer, intensity: CALM.light, range: 2.6 })
+  LightSource.create(light, { type: LightSource.Type.Point({}), active: false, color: BEACON_TINT.burger, intensity: CALM.light, range: 2.6 })
   return { root, motes: emitter, light, shown: '', bright: false }
 }
 

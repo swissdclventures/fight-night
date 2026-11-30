@@ -8,7 +8,7 @@ import { requestLastResort } from './last-resort'
 import { panelBg } from './ui-kit'
 
 const badges: Record<PickupKind, { label: string; color: Color4 }> = {
-  beer: { label: 'BEER', color: Color4.create(1, .75, .31, 1) },
+  burger: { label: 'BURGER', color: Color4.create(1, .75, .31, 1) },
   energy: { label: 'ENERGY DRINK', color: Color4.create(.51, .87, 1, 1) },
   pistol: { label: 'GRAB WATER PISTOL', color: Color4.create(.60, 1, .31, 1) },
   rival: { label: 'THE ALLY', color: Color4.create(.30, .86, 1, 1) }
@@ -74,9 +74,9 @@ export function drinkPickupHud(now: number) {
   if (!notice) return null
   const { kind, gain } = notice
   const badge = badges[kind]
-  const stat = kind === 'beer' ? 'HEALTH' : 'STAMINA'
-  const title = gain <= 0 ? `${stat} FULL` : kind === 'beer' ? `+${Math.round(gain * 10)} HEALTH` : 'STAMINA FULL'
-  const detail = kind === 'beer' ? 'BEER' : 'ENERGY DRINK'
+  const stat = kind === 'burger' ? 'HEALTH' : 'STAMINA'
+  const title = gain <= 0 ? `${stat} FULL` : kind === 'burger' ? `+${Math.round(gain * 10)} HEALTH` : 'STAMINA FULL'
+  const detail = kind === 'burger' ? 'BURGER' : 'ENERGY DRINK'
   const left = notice.until - now
   const age = (gain > 0 ? 2_300 : 1_450) - left
   const alpha = Math.max(0, Math.min(1, age / 120, left / 520))

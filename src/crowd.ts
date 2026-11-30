@@ -197,7 +197,7 @@ function floorPoint(spot: readonly [number, number]): Vector3 {
 }
 
 export function nearestDrinkDrop(kind: PitDrink, player: Vector3 | undefined): number {
-  const first = kind === 'beer' ? 0 : 1
+  const first = kind === 'burger' ? 0 : 1
   if (!player) return first
   const a = floorPoint(DRINK_SPOTS[first])
   const b = floorPoint(DRINK_SPOTS[first + 2]!)
@@ -214,7 +214,7 @@ export function floorDrinkInReach(offer: DrinkOffer, player: Vector3): boolean {
 }
 
 function poseFloorCup(cup: Entity, kind: PitDrink, size: number): void {
-  const bottom = kind === 'beer' ? .077 : .08
+  const bottom = kind === 'burger' ? .045 : .08
   Transform.getMutable(cup).position = Vector3.create(0, bottom * size + .01, 0)
   showCup(cup, true, size)
 }
@@ -226,7 +226,7 @@ export function presentFloorDrink(offer: DrinkOffer | null, clickable = false): 
   activeOffer = spot ? offer : null
   offerClickable = !!activeOffer && clickable
   const { drop, target, cups } = drinks
-  showCup(cups.beer, false)
+  showCup(cups.burger, false)
   showCup(cups.energy, false)
   if (spot && offer) {
     const point = floorPoint(spot)
@@ -265,7 +265,7 @@ export function floorPickupMarkers(): PickupMarker[] {
   function add(p: Vector3 | undefined, kind: PickupKind, target: Entity | null, height: number): void {
     if (!p || !player) return
     const distance = Math.hypot(p.x - player.x, p.z - player.z)
-    const inReach = (kind === 'beer' || kind === 'energy') && activeOffer ? floorDrinkInReach(activeOffer, player) :
+    const inReach = (kind === 'burger' || kind === 'energy') && activeOffer ? floorDrinkInReach(activeOffer, player) :
       distance <= PICKUP_RANGE_M && Math.abs(p.y - player.y) < 1.5
     list.push({ kind, position: Vector3.create(p.x, p.y + height, p.z), distance, target, inReach: target !== null && inReach })
   }
@@ -438,10 +438,16 @@ function tickResort(): void {
   }
 }
 
+const recentVoices: string[] = []
+const RECENT_VOICES = 3
+
 function say(cluster: Cluster, kind: ClusterVoice, gain: number, emphatic = false): void {
-  const options = voices[kind].filter(clip => clip !== cluster.last)
+  const fresh = voices[kind].filter(clip => clip !== cluster.last && !recentVoices.includes(clip))
+  const options = fresh.length ? fresh : voices[kind].filter(clip => clip !== cluster.last)
   const clip = options[Math.floor(Math.random() * options.length)]!
   cluster.last = clip
+  recentVoices.push(clip)
+  if (recentVoices.length > RECENT_VOICES) recentVoices.shift()
   cluster.gain = gain
   cluster.emphatic = emphatic
   const speakers = cluster.people.filter(person => person !== cluster.speaker)
@@ -881,8 +887,8 @@ export function createCrowd(): void {
   Transform.create(target, {
     parent: drinkDrop, position: Vector3.create(0, .30, 0), scale: Vector3.create(.95, .65, .95)
   })
-  const cups = { beer: createDrink(drinkDrop, 'beer'), energy: createDrink(drinkDrop, 'energy') }
-  showCup(cups.beer, false)
+  const cups = { burger: createDrink(drinkDrop, 'burger'), energy: createDrink(drinkDrop, 'energy') }
+  showCup(cups.burger, false)
   showCup(cups.energy, false)
   drinks = { drop: drinkDrop, target, cups }
   const pistolDrop = engine.addEntity()

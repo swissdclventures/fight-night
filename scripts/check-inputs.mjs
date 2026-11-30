@@ -43,7 +43,7 @@ for (const name of filesWith('requestScrapDrink(')) {
   if (!name.startsWith('src/plugins/')) fail(`${name}: drinks are taken with the drink key or the touch chip only.`)
 }
 const crowd = text.get('src/crowd.ts') ?? ''
-if (/'Drink (beer|energy)'/.test(crowd)) fail('src/crowd.ts: the floor cup must not be a pointer target. The punch button would drink it.')
+if (/'(Drink|Eat) (burger|energy)'/.test(crowd)) fail('src/crowd.ts: the floor cup must not be a pointer target. The punch button would drink it.')
 
 const fight = text.get('src/plugins/scrap-fight.ts') ?? ''
 if (/IA_LEFT|IA_RIGHT/.test(fight.slice(fight.indexOf('function defendHandsThisFrame'), fight.indexOf('function tickSideInput')))) {

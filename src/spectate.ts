@@ -110,7 +110,7 @@ export function startSpectating(): void {
         victory.ageMs >= 0 && victory.ageMs <= VICTORY_DURATION_MS ? victory : null,
       hook: hook && (hook.side === 'left' || hook.side === 'right') &&
         Number.isFinite(hook.ageMs) && hook.ageMs >= 0 && hook.ageMs < SCRAP_HOOK_CUE_MS ? hook : null,
-      drink: drink && (drink.kind === 'beer' || drink.kind === 'energy') &&
+      drink: drink && (drink.kind === 'burger' || drink.kind === 'energy') &&
         Number.isInteger(drink.holder) && drink.holder >= 0 && drink.holder < 4 ? drink : null
     }
     const cue = message.cue

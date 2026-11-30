@@ -20,6 +20,8 @@ export const SCRAP_DOUBLE_GUARD_DRAIN_PER_SEC = 10;
 export const SCRAP_PUNISH_DELAY_MS = 320;
 export const SCRAP_HEAVY_RANGE_M = 3.3;
 export const SCRAP_HEAVY_DAMAGE = 2;
+export const SCRAP_HEAVY_BLOCK_FRACTION = 0.25;
+export const SCRAP_HEAVY_BLOCK_STAMINA = 10;
 export const SCRAP_GUARD_MIN_STAMINA = 5;
 export const SCRAP_GUARD_CHIP_FRACTION = 0.12;
 export const SCRAP_DOUBLE_GUARD_CHIP_FRACTION = 0.12;
@@ -438,6 +440,7 @@ export type ScrapFightEvent =
   | { kind: "upper_avoided"; reason: "guard_dropped" | "dodge" | "range" }
   | { kind: "heavy_start"; inMs: number }
   | { kind: "heavy_land"; damage: number }
+  | { kind: "heavy_blocked"; damage: number }
   | { kind: "heavy_avoided"; reason: "dodge" | "range" }
   | { kind: "npc_win" };
 
@@ -1089,6 +1092,21 @@ export function scrapFightTick(
     } else if (scrapIsDodging(next, nowMs) || (next.dodgeAtMs > 0 && next.dodgeAtMs >= nowMs - at.intoMs)) {
       events.push({ kind: "heavy_avoided", reason: "dodge" });
       next = { ...next, counterUntilMs: nowMs + SCRAP_COUNTER_WINDOW_MS };
+    } else if (hands && nowMs >= next.exposedUntilMs && next.yourStamina >= SCRAP_GUARD_MIN_STAMINA) {
+      const damage = (timing.heavyDamage ?? SCRAP_HEAVY_DAMAGE) * SCRAP_HEAVY_BLOCK_FRACTION;
+      const yourHp = Math.max(0, next.yourHp - damage);
+      next = {
+        ...next,
+        yourHp,
+        counterUntilMs: nowMs + SCRAP_COUNTER_WINDOW_MS,
+        bothGuardSinceMs: next.bothGuardSinceMs ? nowMs : 0,
+        yourStamina: Math.max(0, next.yourStamina - SCRAP_HEAVY_BLOCK_STAMINA),
+      };
+      events.push({ kind: "heavy_blocked", damage });
+      if (yourHp <= 0) {
+        events.push({ kind: "npc_win" });
+        next = { ...next, outcome: "npc_win" };
+      }
     } else {
       const damage = timing.heavyDamage ?? SCRAP_HEAVY_DAMAGE;
       const yourHp = Math.max(0, next.yourHp - damage);

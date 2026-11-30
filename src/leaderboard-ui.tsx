@@ -2,7 +2,7 @@ import { engine, UiCanvasInformation } from '@dcl/sdk/ecs'
 import { Color4 } from '@dcl/sdk/math'
 import ReactEcs, { UiEntity } from '@dcl/sdk/react-ecs'
 import { FightLabel as Label } from './fight-label'
-import { leaderboardPage, LEADERBOARD_PAGE_SIZE, levelTime, loadLeaderboard } from './leaderboard'
+import { leaderboardPage, LEADERBOARD_PAGE_SIZE, levelTime, loadLeaderboard, playerIsRanked } from './leaderboard'
 import { BLOOD, BONE, BONE_DIM, buttonBg } from './ui-kit'
 
 const wash = Color4.create(.05, 0, 0, .93)
@@ -76,6 +76,10 @@ export function leaderboardPanel(close: () => void) {
             {board.state === 'unavailable' ? action('RETRY', () => loadLeaderboard(board.page))
               : board.hasNext && action('NEXT', () => loadLeaderboard(board.page + 1))}
           </UiEntity>
+        )}
+        {!playerIsRanked() && (
+          <Label value="PLAYING AS GUEST · SIGN IN WITH A WALLET TO BE RANKED" color={BONE_DIM} fontSize={compact ? 13 : 15}
+            textAlign="middle-center" uiTransform={{ width, height: 30, margin: { top: 12 } }} />
         )}
       </UiEntity>
     </UiEntity>

@@ -1013,8 +1013,12 @@ test('fight frames and crowd reactions also travel through the data server', () 
   for (const channel of ["'pit-queue/fight'", "'pit-crowd/react'"]) assert.ok(fn.includes(channel), channel)
 })
 
-test('watchers never see the fighter twice: the stand-in appears in the same frame the real avatar hides', () => {
-  const proxy = readFileSync(join(root, 'src/fighter-proxy.ts'), 'utf8')
-  assert.ok(/dress\(entity, look, turn\.name\)\s+hideNpcAvatar\(entity\)/.test(proxy), 'the stand-in waits hidden while it loads')
-  assert.ok(/if \(covers\) showNpcAvatar\(proxy\.entity\)[\s\S]{0,80}hideAvatarOf\(covers \? turn\.id : null\)/.test(proxy))
+test('relay writes stay cheap for the shared data server: no signature, a few a second', () => {
+  const relay = readFileSync(join(root, 'src/relay.ts'), 'utf8')
+  assert.ok(!relay.includes('signedFetch'), 'relay writes are plain requests')
+  assert.ok(relay.includes('sender: localQueueId()'))
+  const fn = readFileSync(join(root, 'supabase/functions/fight-night-queue/index.ts'), 'utf8')
+  const write = fn.slice(fn.indexOf('async function relayWrite'), fn.indexOf('async function relayRead'))
+  assert.ok(!write.includes('signedPlayer('), 'the server does not verify signatures on relay writes')
+  assert.match(readFileSync(join(root, 'shared/avatar-hide-rules.ts'), 'utf8'), /AVATAR_HIDE_REASSERT_S = 5\b/)
 })

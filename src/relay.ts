@@ -1,5 +1,4 @@
 import { engine } from '@dcl/sdk/ecs'
-import { signedFetch } from '~system/SignedFetch'
 import { localQueueId, queueView } from './queue'
 
 const RELAY = 'https://data.swissverse.org/functions/v1/fight-night-queue/relay'
@@ -49,9 +48,8 @@ function send(now: number): void {
     outgoing.delete(channel)
     sentAt.set(channel, now)
     sending = true
-    void withTimeout(signedFetch({
-      url: RELAY,
-      init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ channel, message }) }
+    void withTimeout(fetch(RELAY, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ channel, sender: localQueueId(), message })
     })).catch(() => undefined).then(() => { sending = false })
     return
   }

@@ -11,7 +11,7 @@ import { localQueueId, queueView } from './queue'
 import { AudioSource, engine, Transform, type Entity } from '@dcl/sdk/ecs'
 import { Vector3 } from '@dcl/sdk/math'
 import { CENTRE_X, CENTRE_Z, DECK_Y, PLOT_M } from './layout'
-import { freshShowEvents, readShowEvents, recentShowEvents, type ShowEvent, type StampedShowEvent } from '@shared/pit-show'
+import { freshShowEvents, nextClockOffset, readShowEvents, recentShowEvents, showPlaybackAt, type ShowEvent, type StampedShowEvent } from '@shared/pit-show'
 import { applyShowEvent, clearRingsideShow } from './ringside-show'
 import { relayEmit, relayOn, RELAY_SEND_GAP_MS } from './relay'
 
@@ -29,6 +29,10 @@ let outgoingKey = ''
 let eventNumber = 0
 let seenEvent = 0
 let heardAt = 0
+let clockOffset = Number.POSITIVE_INFINITY
+let playback: { at: number; event: ShowEvent; fighter: { id: string; name: string } }[] = []
+let frames: { at: number; key: string; frame: BossFrame }[] = []
+const FRAME_KEEP = 24
 export interface FightStats {
   you: number; youMax: number; him: number; himMax: number; downs: number; leftMs: number; landed: number; hurt: number; phase: number; guard: number; level: number
 }
@@ -90,12 +94,21 @@ function hearFight(message: any, sender: string | undefined): void {
       heardAt = 0
       stats = null
       seenEvent = 0
+      clockOffset = Number.POSITIVE_INFINITY
+      playback = []
+      frames = []
       clearRingsideShow()
     }
+    const received = Date.now()
+    clockOffset = nextClockOffset(clockOffset, received, sentAt)
     for (const event of freshShowEvents(readShowEvents(message.events), seenEvent)) {
       seenEvent = event.n
-      applyShowEvent(event.e, turn, Date.now())
+      playback.push({ at: showPlaybackAt(received, sentAt, event.a ?? 0, clockOffset), event: event.e, fighter: turn })
     }
+    playback.sort((a, b) => a.at - b.at)
+    frames.push({ at: showPlaybackAt(received, sentAt, 0, clockOffset), key: message.key, frame })
+    frames.sort((a, b) => a.at - b.at)
+    if (frames.length > FRAME_KEEP) frames = frames.slice(-FRAME_KEEP)
     const next = readStats(message.stats)
     if (next && stats) {
       if (next.landed > stats.landed) playThud(`sounds/pit/heavy-${next.landed % 3}.wav`, 1)
@@ -121,9 +134,19 @@ function hearFight(message: any, sender: string | undefined): void {
     }
 }
 
+function tickPlayback(): void {
+  if (!playback.length) return
+  const now = Date.now()
+  while (playback.length && playback[0]!.at <= now) {
+    const { event, fighter } = playback.shift()!
+    applyShowEvent(event, fighter, now)
+  }
+}
+
 export function startSpectating(): void {
   bus.on(CHANNEL, hearFight)
   relayOn(CHANNEL, hearFight)
+  engine.addSystem(tickPlayback)
 }
 
 export function broadcastFight(
@@ -144,7 +167,7 @@ export function broadcastFight(
   nextFrameAt = now + 135
   const frame = observeBoss()
   const cue = outgoingCue?.key === key && now - outgoingCue.at < 600 ? outgoingCue : undefined
-  const events = outgoingEvents.map(({ n, e }) => ({ n, e }))
+  const events = outgoingEvents.map(({ n, e, at }) => ({ n, e, a: Math.max(0, now - at) }))
   if (!frame) return
   const payload = { key, frame, drink, resort, victory, cue, stats: fightStats, hook, events, sentAt: now }
   bus.emit(CHANNEL, payload)
@@ -165,7 +188,16 @@ export function watchedGuard(turn: PitTurn, now: number): boolean {
 }
 
 export function watchedFrame(turn: PitTurn): BossFrame | null {
-  return incoming?.key === attemptKey(turn) ? incoming.frame : null
+  const key = attemptKey(turn)
+  if (incoming?.key !== key) return null
+  const now = Date.now()
+  let shown: BossFrame | null = null
+  for (const item of frames) {
+    if (item.key !== key) continue
+    if (item.at <= now || shown === null) shown = item.frame
+    if (item.at > now) break
+  }
+  return shown ?? incoming.frame
 }
 
 export function watchedHook(turn: PitTurn, now: number): ScrapHookSide | null {

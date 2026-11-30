@@ -1,6 +1,6 @@
 export const STAND_IN_REDRESS_MS = 2000
 export const STAND_IN_SWAP_MS = 2500
-export const STAND_IN_LOST_MS = 3000
+export const STAND_IN_LOST_MS = 10_000
 
 type Tint = { r: number; g: number; b: number } | undefined
 export interface StandInLook {

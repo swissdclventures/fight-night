@@ -30,7 +30,9 @@ export type ShowEvent =
   | { k: 'drink'; drink: 'burger' | 'energy' }
   | { k: 'phase'; phase: 1 | 2 }
 
-export interface StampedShowEvent { n: number; e: ShowEvent }
+export interface StampedShowEvent { n: number; e: ShowEvent; a?: number }
+export const SHOW_PLAYBACK_DELAY_MS = 450
+export const SHOW_MAX_AGE_MS = 5000
 export interface ShowCall { text: string; size: 'big' | 'small'; tone: 'good' | 'bad' | 'plain'; holdMs: number }
 export interface ShowSource {
   kind: string; how?: string; heavy?: boolean; tier?: string; hits?: number; drink?: string; phase?: number; move?: string; dir?: string
@@ -96,13 +98,27 @@ export function readShowEvents(raw: unknown): StampedShowEvent[] {
   for (const item of raw.slice(0, SHOW_KEEP)) {
     const n = (item as { n?: unknown } | null)?.n
     const e = readShowEvent((item as { e?: unknown } | null)?.e)
-    if (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 && e && !out.some(seen => seen.n === n)) out.push({ n, e })
+    const a = (item as { a?: unknown } | null)?.a
+    const age = typeof a === 'number' && Number.isFinite(a) && a >= 0 && a <= SHOW_MAX_AGE_MS ? a : undefined
+    if (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 && e && !out.some(seen => seen.n === n)) {
+      out.push(age === undefined ? { n, e } : { n, e, a: age })
+    }
   }
   return out.sort((a, b) => a.n - b.n)
 }
 
 export function freshShowEvents(events: readonly StampedShowEvent[], seen: number): StampedShowEvent[] {
   return events.filter(event => event.n > seen)
+}
+
+export function showPlaybackAt(received: number, sentAt: number, age: number, offset: number): number {
+  if (!(sentAt > 0) || !Number.isFinite(offset)) return received
+  return sentAt - age + offset + SHOW_PLAYBACK_DELAY_MS
+}
+
+export function nextClockOffset(offset: number, received: number, sentAt: number): number {
+  if (!(sentAt > 0)) return offset
+  return Math.min(offset + 2, received - sentAt)
 }
 
 export function recentShowEvents<T extends StampedShowEvent & { at: number }>(log: readonly T[], now: number): T[] {

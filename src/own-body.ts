@@ -88,7 +88,7 @@ function refreshAvatarHide(): void {
   AvatarModifierArea.createOrReplace(box, {
     area: { ...shape.size },
     excludeIds,
-    modifiers: [AvatarModifierType.AMT_HIDE_AVATARS, AvatarModifierType.AMT_HIDE_NAMETAGS]
+    modifiers: [AvatarModifierType.AMT_HIDE_AVATARS]
   })
 }
 

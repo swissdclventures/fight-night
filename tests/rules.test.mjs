@@ -988,7 +988,7 @@ test('one hide box for the whole scene, written every second; watchers never see
   const body = readFileSync(join(root, 'src/own-body.ts'), 'utf8')
   assert.equal(body.split('AvatarModifierArea.createOrReplace(').length - 1, 1, 'one box')
   assert.ok(body.includes('if (box !== null && sinceWriteS >= AVATAR_HIDE_REASSERT_S) boxKey = \'\''), 'written again every second')
-  assert.ok(body.includes('AvatarModifierType.AMT_HIDE_NAMETAGS'), 'the hidden fighter loses the name tag too')
+  assert.ok(!body.includes('AMT_HIDE_NAMETAGS'), 'name tags are never toggled: the crowd keeps none')
 })
 
 test('spectators stay out of the circle while someone fights, and runners leave the shot', () => {
@@ -1029,4 +1029,27 @@ test('once the server has answered, a client never falls back to its own peer-to
   assert.ok(client.includes('return serverOkAt > 0 || !joinedAt || now - joinedAt < P2P_AFTER_MS'))
   assert.ok(client.includes('if (serverMode(now)) return !!local && serverFresh(now)'), 'a quiet server pauses the queue instead of splitting it')
   assert.ok(room.QUEUE_PEER_MS >= 20_000, 'a slow phone keeps its place')
+})
+
+test('one stand-in for watchers: no name tag to leave behind, kept through short drop-outs', () => {
+  const proxy = readFileSync(join(root, 'src/fighter-proxy.ts'), 'utf8')
+  assert.ok(proxy.includes("id: PROXY_ID, name: '', bodyShape"), 'the stand-in carries no name tag')
+  assert.ok(standIn.STAND_IN_LOST_MS >= 10_000)
+})
+
+test('watchers replay the fight on one timeline, a fixed half second behind, spaced as it happened', () => {
+  let offset = Number.POSITIVE_INFINITY
+  offset = show.nextClockOffset(offset, 10_900, 10_000)
+  offset = show.nextClockOffset(offset, 11_300, 10_600)
+  assert.equal(offset, 700)
+  const punch = show.showPlaybackAt(11_300, 10_600, 400, offset)
+  const block = show.showPlaybackAt(11_300, 10_600, 100, offset)
+  assert.equal(block - punch, 300, 'two moves keep the gap they had on the fighter')
+  assert.equal(punch, 10_200 + 700 + show.SHOW_PLAYBACK_DELAY_MS)
+  assert.equal(show.showPlaybackAt(5_000, 0, 0, offset), 5_000, 'no stamp: play on arrival')
+  const read = show.readShowEvents([{ n: 1, e: { k: 'bell' }, a: 120 }, { n: 2, e: { k: 'bell' }, a: -5 }])
+  assert.equal(read[0].a, 120)
+  assert.equal(read[1].a, undefined)
+  const spectate = readFileSync(join(root, 'src/spectate.ts'), 'utf8')
+  assert.ok(spectate.includes('engine.addSystem(tickPlayback)') && spectate.includes("a: Math.max(0, now - at)"))
 })

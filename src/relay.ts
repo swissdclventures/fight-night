@@ -11,7 +11,8 @@ type Handler = (message: Record<string, unknown>, sender: string) => void
 const handlers = new Map<string, Handler[]>()
 const outgoing = new Map<string, { message: Record<string, unknown>; gapMs: number }>()
 const sentAt = new Map<string, number>()
-let sending = false
+let sending = 0
+const MAX_SENDING = 2
 let reading = false
 let nextReadAt = 0
 let cursor = 0
@@ -42,15 +43,15 @@ export function relayEmit(channel: string, message: Record<string, unknown>, gap
 }
 
 function send(now: number): void {
-  if (sending) return
+  if (sending >= MAX_SENDING) return
   for (const [channel, { message, gapMs }] of outgoing) {
     if (now - (sentAt.get(channel) ?? 0) < gapMs) continue
     outgoing.delete(channel)
     sentAt.set(channel, now)
-    sending = true
+    sending += 1
     void withTimeout(fetch(RELAY, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ channel, sender: localQueueId(), message })
-    })).catch(() => undefined).then(() => { sending = false })
+    })).catch(() => undefined).then(() => { sending = Math.max(0, sending - 1) })
     return
   }
 }

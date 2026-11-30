@@ -54,9 +54,9 @@ function lookOf(source: Entity): StandInLook {
   }
 }
 
-function dress(entity: Entity, look: StandInLook, name: string): void {
+function dress(entity: Entity, look: StandInLook): void {
   redressNpcAvatar(entity, {
-    id: PROXY_ID, name, bodyShape: look.body, skinColor: look.skin, hairColor: look.hair, eyeColor: look.eyes,
+    id: PROXY_ID, name: '', bodyShape: look.body, skinColor: look.skin, hairColor: look.hair, eyeColor: look.eyes,
     wearables: [...look.wearables], emotes: urns
   })
 }
@@ -85,10 +85,10 @@ export function watchFighter(turn: { id: string; name: string } | null, now: num
   if (!proxy) {
     const entity = engine.addEntity()
     Transform.create(entity, { position: Vector3.clone(from.position) })
-    dress(entity, look, turn.name)
+    dress(entity, look)
     proxy = { entity, id: turn.id, key, dressedAt: now, lostAt: 0, holdUntil: 0, guardAt: 0, fallen: false, lungeAt: 0, lungeMs: 0 }
   } else if (standInNeedsDress(proxy.key, proxy.dressedAt, key, now)) {
-    dress(proxy.entity, look, turn.name)
+    dress(proxy.entity, look)
     proxy.key = key
     proxy.dressedAt = now
   }

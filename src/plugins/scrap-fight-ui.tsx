@@ -10,6 +10,7 @@ import {
   scrapDrinkOffer,
   scrapFightHud,
   scrapContactCall,
+  scrapHitPop,
   scrapVictoryStats,
   scrapUiDodge,
   scrapUiBreakaway,
@@ -335,6 +336,31 @@ function introCardView(card: ScrapIntroCard, alpha: number, touch: boolean) {
   )
 }
 
+function hitPopView(nowMs: number, touch: boolean) {
+  const pop = scrapHitPop(nowMs)
+  if (!pop) return null
+  const u = pop.ageMs / 950
+  const fade = Math.max(0, Math.min(1, (1 - u) / .55))
+  const burst = 1 - (1 - Math.min(1, u * 2.2)) ** 2
+  const glow = Math.round((touch ? 70 : px(96)) * (.55 + .9 * burst))
+  const size = Math.round((touch ? 22 : px(30)) * (1 + .35 * Math.max(0, 1 - u * 6)))
+  const tint = pop.heavy ? Color4.create(.86, .09, .06, fade) : Color4.create(.96, .93, .86, fade)
+  const rise = Math.round((touch ? 18 : px(26)) * u)
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { left: `${50 + pop.x * 100}%`, top: `${50 + pop.y * 100}%` },
+      width: 1, height: 1, pointerFilter: 'none' }}>
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { left: -glow / 2, top: -glow / 2 }, width: glow, height: glow,
+        pointerFilter: 'none' }}
+        uiBackground={{ texture: { src: 'images/hit-glow.png' }, textureMode: 'stretch',
+          color: pop.heavy ? Color4.create(1, .32, .18, .62 * fade) : Color4.create(1, .93, .8, .5 * fade) }} />
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { left: -60, top: -size / 2 - rise }, width: 120, height: size + 8,
+        justifyContent: 'center', alignItems: 'center', pointerFilter: 'none' }}>
+        <Label value={pop.text} fontSize={size} color={tint} textAlign="middle-center" uiTransform={{ pointerFilter: 'none' }} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
 function bigCall(text: string, tint: Color4, top: `${number}%`, size: number, solid = false) {
   const width = Math.min(canvasSize().width - 40, Math.max(360, text.length * size * .62 + 70))
   return (
@@ -531,6 +557,7 @@ export function ScrapFightRoot() {
       {drinkPickupHud(nowMs)}
       {phaseCall(s)}
       {contactCallView(nowMs, touch)}
+      {hitPopView(nowMs, touch)}
 
       {s.heavyTell ? bigCall(touch ? 'BIG SWING · HOLD BLOCK' : 'BIG SWING  ·  HOLD SHIFT', Color4.create(0.82, 0.1, 0.07, 0.94), '40%',
         Math.round((touch ? 40 : px(52)) * pulse), true) : null}

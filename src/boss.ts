@@ -395,7 +395,65 @@ function startFall(style: ScrapKoStyle, nowMs: number, getUpAt: number, kneel = 
   }
 }
 
+const FINAL_FALL_CLIP = 'death_b'
+const FINAL_LAND_MS = 820
+const FINAL_SETTLE_MS = 1_800
+const FINAL_GROANS: readonly [number, string][] = [
+  [1_350, 'sounds/pit/landlord-hurt-2.wav'], [2_500, 'sounds/pit/landlord-winded.wav'], [3_700, 'sounds/pit/landlord-hurt-1.wav']
+]
+let finalFall: { at: number; landed: boolean; settled: boolean; groan: number } | null = null
+
+function startFinalFall(nowMs: number): void {
+  endBreather()
+  show.rushAt = 0
+  show.rushAfterRise = false
+  show.risingUntil = 0
+  show.fallStyle = 'fly_back'
+  show.fallAt = nowMs
+  show.fallBodyAt = 0
+  show.onFloor = false
+  show.kneeling = false
+  show.landed = false
+  show.motion = null
+  show.getUpAt = 0
+  show.stanceAt = 0
+  finalFall = { at: nowMs, landed: false, settled: false, groan: 0 }
+  playClip(FINAL_FALL_CLIP, false)
+}
+
+function groan(clip: string): void {
+  if (boss === null) return
+  if (moveSound === null) {
+    moveSound = engine.addEntity()
+    Transform.create(moveSound, { parent: boss, position: Vector3.create(0, 1.4 / BOSS_SCALE, 0) })
+  }
+  AudioSource.createOrReplace(moveSound, { audioClipUrl: clip, playing: true, loop: false, global: false, volume: 1, currentTime: 0 })
+}
+
+function tickFinalFall(nowMs: number): boolean {
+  if (!finalFall || boss === null || show.fallAt !== finalFall.at) return false
+  const age = nowMs - finalFall.at
+  if (!finalFall.landed && age >= FINAL_LAND_MS) {
+    finalFall.landed = true
+    show.landed = true
+    show.onFloor = true
+    const at = Transform.get(boss).position
+    slamFloor({ x: at.x, z: at.z }, nowMs)
+    quakeIsland(1.3)
+  }
+  if (!finalFall.settled && age >= FINAL_SETTLE_MS) {
+    finalFall.settled = true
+    playClip('settled_back', false)
+  }
+  while (finalFall.groan < FINAL_GROANS.length && age >= FINAL_GROANS[finalFall.groan]![0]) {
+    groan(FINAL_GROANS[finalFall.groan]![1])
+    finalFall.groan += 1
+  }
+  return true
+}
+
 function tickFall(nowMs: number): void {
+  if (tickFinalFall(nowMs)) return
   if (!show.fallAt || !show.fallStyle) return
   if (show.motion && boss !== null) {
     const frame = fallFrame(show.motion, nowMs - show.fallAt)
@@ -637,7 +695,7 @@ export function applyBossFx(fxs: readonly ScrapFightFx[], nowMs: number): void {
       continue
     }
     if (fx.kind === 'ko') {
-      startFall(fx.style, nowMs, 0)
+      startFinalFall(nowMs)
       continue
     }
     if (fx.kind === 'knockdown') {
@@ -827,6 +885,7 @@ export function tickBoss(nowMs: number, dt: number, fighting = false, advanceSpe
 }
 
 export function beginBossBout(): void {
+  finalFall = null
   gloatNextAt = gloatStep = gloatLandAt = 0
   joltAt = joltCount = 0
   joltFrom = null
@@ -846,6 +905,7 @@ export function beginBossBout(): void {
 }
 
 export function endBossBout(): void {
+  finalFall = null
   gloatNextAt = gloatStep = gloatLandAt = 0
   if (boss !== null) tickLandlordVoice(Date.now(), boss, false, playTick, clipNow)
   setBossBody(false)

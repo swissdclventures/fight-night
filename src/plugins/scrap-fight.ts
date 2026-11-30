@@ -110,7 +110,6 @@ import {
   scrapBarDrain,
   scrapBlockCue,
   scrapChipDrain,
-  scrapDamagePop,
   scrapGloveBlockGlow,
   scrapHealthFraction,
   scrapLowHealthPulse,
@@ -521,6 +520,24 @@ export function scrapFightHud(): ScrapFightHudState {
 
 export function scrapDamageText(damage: number): string {
   return `-${Math.max(1, Math.round(damage * 10))}`;
+}
+
+const HIT_POP_MS = 950;
+let hitPop: { text: string; at: number; x: number; y: number; heavy: boolean } | null = null;
+
+export function scrapHitPop(nowMs: number): { text: string; ageMs: number; x: number; y: number; heavy: boolean } | null {
+  if (!hitPop || !fight) return null;
+  const ageMs = nowMs - hitPop.at;
+  return ageMs >= 0 && ageMs < HIT_POP_MS ? { ...hitPop, ageMs } : null;
+}
+
+function showHitPop(damage: number, kind: ScrapMoveKind | "ground", heavy: boolean): void {
+  const side = kind === "jab" || kind === "left_hook" ? -1 : kind === "cross" || kind === "right_hook" ? 1 : 0;
+  const low = kind === "ground" ? .2 : kind === "front_kick" ? .1 : kind === "uppercut" ? -.02 : -.05;
+  hitPop = {
+    text: scrapDamageText(damage), at: Date.now(), heavy,
+    x: side * .075 + (Math.random() - .5) * .03, y: low + (Math.random() - .5) * .025,
+  };
 }
 
 function lossTip(): string {
@@ -1450,8 +1467,9 @@ function tickVictory(frame: VictoryFrame, npc: ScrapFightActor): void {
     x: CENTRE_X, y: FIGHT_FLOOR_Y, z: CENTRE_Z
   }, fallen);
   const tf = Transform.getMutable(rig.koCam);
-  tf.position = Vector3.create(pose.x, pose.y, pose.z);
-  tf.rotation = Quaternion.fromEulerDegrees(pose.pitch, pose.yaw, 0);
+  const quake = shakeOffset(Date.now());
+  tf.position = Vector3.create(pose.x + quake.x, pose.y + quake.y, pose.z + quake.z);
+  tf.rotation = Quaternion.fromEulerDegrees(pose.pitch, pose.yaw, quake.roll * .3);
   if (!camBound || eyeCamLive) {
     MainCamera.createOrReplace(engine.CameraEntity, { virtualCameraEntity: rig.koCam });
     camBound = true;
@@ -1694,34 +1712,8 @@ function paintImpact(nowMs: number): void {
   const hurtTf = Transform.getMutableOrNull(rig.hurtImpact);
   if (impactTf) impactTf.scale = HIDDEN;
   if (hurtTf) hurtTf.scale = HIDDEN;
-  const pop = scrapDamagePop(nowMs - dmgAt);
   const dmgTf = Transform.getMutableOrNull(rig.dmgText);
-  if (dmgTf) {
-    if (pop.alpha <= 0 || impactLocal) {
-      dmgTf.scale = HIDDEN;
-    } else {
-      const eye = Transform.getOrNull(engine.CameraEntity)?.position;
-      const toEye = eye ? Vector3.create(eye.x - impactPos.x, 0, eye.z - impactPos.z) : Vector3.Zero();
-      const away = Math.hypot(toEye.x, toEye.z);
-      const out = away > .01 ? Math.min(LANDLORD_BODY_RADIUS_M + .12, away * .6) / away : 0;
-      dmgTf.position = Vector3.create(impactPos.x + toEye.x * out, impactPos.y + 0.26 + pop.rise, impactPos.z + toEye.z * out);
-      dmgTf.scale = Vector3.create(pop.scale, pop.scale, pop.scale);
-      const shape = TextShape.getMutableOrNull(rig.dmgText);
-      if (shape) {
-        if (shape.text !== dmgLabel) shape.text = dmgLabel;
-        const c =
-          dmgTier === "turbo"
-            ? Color4.create(1, 0.25, 0.15, pop.alpha)
-            : dmgTier === "close"
-              ? Color4.create(1, 0.62, 0.2, pop.alpha)
-              : dmgTier === "miss"
-                ? Color4.create(0.9, 0.9, 0.92, pop.alpha)
-                : Color4.create(1, 1, 1, pop.alpha);
-        shape.textColor = c;
-        shape.outlineColor = Color4.create(0, 0, 0, pop.alpha);
-      }
-    }
-  }
+  if (dmgTf) dmgTf.scale = HIDDEN;
 }
 
 let verdictAt = 0;
@@ -2734,9 +2726,7 @@ function syncScrapFightUnsafe(input: {
       pushFx({ kind: "ground_kick" });
       if (fight) fight = { ...fight, theirHp: Math.max(landlordBars(bossLevel).back - LANDLORD_GROUND_KICKS, fight.theirHp - 1) };
       theirDmgAt = Date.now();
-      dmgAt = theirDmgAt;
-      dmgTier = "turbo";
-      dmgLabel = scrapDamageText(1);
+      showHitPop(1, "ground", true);
       impactAt = Date.now();
       impactHoldMs = 90;
       playImpact("heavy", 1);
@@ -2847,9 +2837,7 @@ function syncScrapFightUnsafe(input: {
           theirDmgAt = t;
           impactAt = t;
           impactHoldMs = singleContact ? stopMs : 0;
-          dmgAt = t;
-          dmgTier = turbo ? "turbo" : "close";
-          dmgLabel = scrapDamageText(swung.damage);
+          showHitPop(swung.damage, punched.kind, turbo);
 
           flash(false, turbo ? 200 : 110);
           lunge(

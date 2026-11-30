@@ -688,11 +688,24 @@ test('ground impacts and pickups throw particles, never flat discs', () => {
   }
 })
 
-test('a landed hit shows the points it took', () => {
+test('a landed hit shows the points it took where the punch lands, then fades', () => {
   const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
-  assert.ok(fight.includes('dmgLabel = scrapDamageText(swung.damage);'))
-  assert.ok(fight.includes('dmgLabel = scrapDamageText(1);'))
+  assert.ok(fight.includes('showHitPop(swung.damage, punched.kind, turbo);'))
+  assert.ok(fight.includes('showHitPop(1, "ground", true);'))
   assert.match(fight, /return `-\$\{Math\.max\(1, Math\.round\(damage \* 10\)\)\}`/)
+  assert.ok(fight.includes('if (dmgTf) dmgTf.scale = HIDDEN;'), 'no number floating in the world')
+  const ui = readFileSync(join(root, 'src/plugins/scrap-fight-ui.tsx'), 'utf8')
+  assert.ok(ui.includes("images/hit-glow.png") && ui.includes('{hitPopView(nowMs, touch)}'))
+  assert.ok(existsSync(join(root, 'images/hit-glow.png')))
+})
+
+test('the knockout is a show: a long fall, a quake on landing, groans, then the celebration', () => {
+  const boss = readFileSync(join(root, 'src/boss.ts'), 'utf8')
+  assert.ok(boss.includes("startFinalFall(nowMs)"))
+  assert.match(boss, /FINAL_FALL_CLIP = 'death_b'/)
+  assert.ok(boss.includes('if (tickFinalFall(nowMs)) return'), 'nothing else poses him during the final fall')
+  assert.ok(victory.VICTORY_KO_MS >= 4000, 'the knockout shot lasts long enough to watch him fall and suffer')
+  for (const slam of victory.VICTORY_SLAMS) assert.ok(slam.at >= victory.VICTORY_KO_MS)
 })
 
 test('fight sounds stay readable: no chest thumps in his fight taunts, spoken crowd lines rest', () => {

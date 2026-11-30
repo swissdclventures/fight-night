@@ -41,7 +41,7 @@ function perform(voicing: Voice, now: number): void {
 }
 
 function motionVoice(clip: string): Voice | null {
-  if (clip === 'hit_knockback' || clip === 'dizzy' || clip === 'kneel_drop' || clip.startsWith('pit_fall_')) return 'pain'
+  if (clip === 'hit_knockback' || clip === 'dizzy' || clip === 'kneel_drop' || clip.startsWith('pit_fall_') || clip.startsWith('death_')) return 'pain'
   if (clip === 'idle_hurt') return 'effort'
   if (clip === 'chest_open' || clip === 'last_resort_rush' || clip === 'scrap_uppercut' ||
       clip === 'fight_heavy_windup') return 'anger'

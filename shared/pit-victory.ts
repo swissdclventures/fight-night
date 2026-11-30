@@ -1,11 +1,11 @@
-export const VICTORY_DURATION_MS = 13_500
-export const VICTORY_KO_MS = 2_300
-export const VICTORY_POSE_MS = 3_100
-export const VICTORY_SECOND_POSE_MS = 8_200
-export const VICTORY_TITLE_MS = 2_500
-export const VICTORY_CARD_MS = 7_400
-export const VICTORY_FIRE_MS = 2_350
-export const VICTORY_CHANT_MS = 2_400
+export const VICTORY_DURATION_MS = 15_400
+export const VICTORY_KO_MS = 4_200
+export const VICTORY_POSE_MS = 5_000
+export const VICTORY_SECOND_POSE_MS = 10_100
+export const VICTORY_TITLE_MS = 4_400
+export const VICTORY_CARD_MS = 9_300
+export const VICTORY_FIRE_MS = 4_250
+export const VICTORY_CHANT_MS = 4_300
 export const VICTORY_CHANT_CLIP_MS = 11_100
 export const VICTORY_MUSIC_LEVEL = .6
 export const VICTORY_MUSIC_UNDER_CHANT = .24
@@ -83,11 +83,11 @@ export function victoryRank(seconds: number, drinks: number): string {
 }
 
 export const VICTORY_SLAMS = [
-  { key: 'title', at: 3_000, hold: 1_700 },
-  { key: 'level', at: 4_900, hold: 1_700 },
-  { key: 'time', at: 6_800, hold: 1_500 },
-  { key: 'hits', at: 8_500, hold: 1_400 },
-  { key: 'next', at: 10_100, hold: 3_000 }
+  { key: 'title', at: 4_900, hold: 1_700 },
+  { key: 'level', at: 6_800, hold: 1_700 },
+  { key: 'time', at: 8_700, hold: 1_500 },
+  { key: 'hits', at: 10_400, hold: 1_400 },
+  { key: 'next', at: 12_000, hold: 3_000 }
 ] as const
 export type VictorySlamKey = typeof VICTORY_SLAMS[number]['key']
 export const SLAM_IN_MS = 140

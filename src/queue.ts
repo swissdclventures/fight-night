@@ -1,6 +1,8 @@
 import { AvatarBase, engine, PlayerIdentityData } from '@dcl/sdk/ecs'
 import { MessageBus } from '@dcl/sdk/message-bus'
-import { MAX_WAITING, applyQueueAction, emptyQueue, pitTurnExpired, removeUnavailable, type PitQueue, type QueueAction } from '@shared/pit-queue'
+import { signedFetch } from '~system/SignedFetch'
+import { applyQueueAction, emptyQueue, pitTurnExpired, removeUnavailable, type PitQueue, type QueueAction } from '@shared/pit-queue'
+import { parseQueueAction, validQueue } from '@shared/queue-room'
 
 const HELLO = 'pit-queue/hello'
 const STATE = 'pit-queue/state'
@@ -8,6 +10,12 @@ const ACTION = 'pit-queue/action'
 const PEER_MS = 5_200
 const SETTLE_MS = 1_550
 const HEARTBEAT_MS = 720
+const SERVER = 'https://data.swissverse.org/functions/v1/fight-night-queue/sync'
+const SERVER_POLL_MS = 1_000
+const SERVER_RUSH_MS = 300
+const SERVER_STALE_MS = 4_500
+const SERVER_TIMEOUT_MS = 4_000
+const SERVER_HOST = 'server'
 const bus = new MessageBus()
 const peers = new Map<string, { name: string; seenAt: number; joinedAt: number }>()
 
@@ -21,23 +29,60 @@ let readyAt = 0
 let nextHeartbeat = 0
 let pending: QueueAction | null = null
 let pendingUntil = 0
+let serverOkAt = 0
+let serverBusy = false
+let serverNextAt = 0
+
+function serverLive(now: number): boolean {
+  return serverOkAt > 0 && now - serverOkAt < SERVER_STALE_MS
+}
+
+function toLocal(queue: PitQueue, offset: number): PitQueue {
+  const turn = queue.active
+  return {
+    ...queue,
+    active: turn ? { ...turn, readyAt: Math.max(0, turn.readyAt - offset),
+      expiresAt: turn.expiresAt === null ? null : Math.max(0, turn.expiresAt - offset) } : null,
+    missed: queue.missed ? { ...queue.missed, at: Math.max(0, queue.missed.at - offset) } : undefined
+  }
+}
+
+function pollServer(now: number): void {
+  if (serverBusy || now < serverNextAt) return
+  serverBusy = true
+  const sentAt = now
+  const request = signedFetch({
+    url: SERVER,
+    init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: localName, action: pending }) }
+  })
+  const timeout = new Promise<never>((_, reject) => {
+    const waiter = (): void => {
+      if (Date.now() - sentAt < SERVER_TIMEOUT_MS) return
+      engine.removeSystem(waiter)
+      reject(Error('timeout'))
+    }
+    engine.addSystem(waiter)
+    void request.then(() => engine.removeSystem(waiter), () => engine.removeSystem(waiter))
+  })
+  void Promise.race([request, timeout]).then(response => {
+    if (!response.ok) throw Error(`status ${response.status}`)
+    const data = JSON.parse(response.body) as { now?: unknown; queue?: unknown }
+    if (typeof data.now !== 'number' || !validQueue(data.queue)) throw Error('shape')
+    const arrived = Date.now()
+    const offset = data.now - (sentAt + arrived) / 2
+    state = toLocal(data.queue, offset)
+    stateHost = SERVER_HOST
+    serverOkAt = arrived
+  }).catch(() => undefined).then(() => {
+    serverBusy = false
+    serverNextAt = Date.now() + (pending ? SERVER_RUSH_MS : SERVER_POLL_MS)
+  })
+}
 
 const normalize = (address: string): string => address.toLowerCase()
 const cleanName = (name: unknown): string => String(name || 'Visitor').replace(/[\p{C}]/gu, '').slice(0, 24)
 const isId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 80
 const isWhole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-
-function parseAction(value: Record<string, unknown>): QueueAction | null {
-  if (value.kind === 'join' || value.kind === 'leave') return { kind: value.kind }
-  if (!isWhole(value.turn) || !isWhole(value.used)) return null
-  if (value.kind === 'start' || value.kind === 'last-resort') {
-    return { kind: value.kind, turn: value.turn, used: value.used }
-  }
-  if (value.kind === 'end' && (value.outcome === 'won' || value.outcome === 'lost' || value.outcome === 'left')) {
-    return { kind: 'end', turn: value.turn, used: value.used, outcome: value.outcome }
-  }
-  return null
-}
 
 function publish(): void {
   stateHost = local
@@ -51,6 +96,10 @@ function transition(next: PitQueue): void {
 }
 
 function send(action: QueueAction): void {
+  if (serverLive(Date.now())) {
+    serverNextAt = 0
+    return
+  }
   if (host === local) {
     transition(applyQueueAction(state, { id: local, name: localName }, action, Date.now()))
   } else {
@@ -87,6 +136,16 @@ function tick(): void {
     host = elected
     readyAt = Math.max(readyAt, now + SETTLE_MS)
   }
+  pollServer(now)
+  if (serverLive(now)) {
+    if (pending && (now >= pendingUntil || isAcknowledged(pending))) pending = null
+    if (now >= nextHeartbeat) {
+      nextHeartbeat = now + HEARTBEAT_MS
+      bus.emit(HELLO, { name: localName, joinedAt })
+    }
+    return
+  }
+  if (stateHost === SERVER_HOST) stateHost = ''
   if (host === local && isQueueReady() && state.active && pitTurnExpired(state.active, now)) {
     transition(removeUnavailable(state, new Set(peers.keys()), now))
   }
@@ -111,22 +170,15 @@ export function startQueue(): void {
     peers.set(normalize(sender), { name: cleanName(value.name), seenAt: Date.now(), joinedAt: value.joinedAt })
   })
   bus.on(ACTION, (value, sender) => {
-    if (host !== local || !isQueueReady() || !value || typeof value !== 'object' || !isId(sender)) return
+    if (serverLive(Date.now()) || host !== local || !isQueueReady() || !value || typeof value !== 'object' || !isId(sender)) return
     const id = normalize(sender)
     const peer = peers.get(id)
-    const action = parseAction(value)
+    const action = parseQueueAction(value)
     if (!peer || !action) return
     transition(applyQueueAction(state, { id, name: peer.name }, action, Date.now()))
   })
   bus.on(STATE, (value: PitQueue, sender) => {
-    if (!isId(sender) || normalize(sender) !== host || host === local || !value || !isWhole(value.revision) ||
-        !Array.isArray(value.waiting) || value.waiting.length > MAX_WAITING ||
-        value.waiting.some(guest => !guest || !isId(guest.id)) ||
-        (value.active && (!isId(value.active.id) || !isWhole(value.active.number) || !isWhole(value.active.used) ||
-          !isWhole(value.active.readyAt) || (value.active.expiresAt !== null && !isWhole(value.active.expiresAt)) ||
-          (value.active.expiresAt === null && (value.active.fighting || value.active.entry !== 'solo')) || typeof value.active.fighting !== 'boolean' ||
-          (value.active.entry !== 'solo' && value.active.entry !== 'circle'))) ||
-        (value.missed && (!isId(value.missed.id) || !isWhole(value.missed.at)))) return
+    if (serverLive(Date.now()) || !isId(sender) || normalize(sender) !== host || host === local || !validQueue(value)) return
     if (stateHost === host && value.revision < state.revision) return
     state = value
     stateHost = host
@@ -135,7 +187,12 @@ export function startQueue(): void {
 }
 
 export function isQueueReady(): boolean {
+  if (serverLive(Date.now())) return !!local
   return !!local && Date.now() >= readyAt && stateHost === host
+}
+
+export function queueOnServer(): boolean {
+  return serverLive(Date.now())
 }
 
 export function queueView(): PitQueue {

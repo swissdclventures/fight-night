@@ -10,7 +10,7 @@ import { AVERAGE, manyBouts, NEWCOMER, SHARP, SLOPPY } from './bout-bot.mjs'
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const out = mkdtempSync(join(tmpdir(), 'fight-night-rules-'))
 await build({
-  entryPoints: ['scrap-fight', 'pit-boss', 'pit-show', 'pit-queue', 'pit-audience', 'stand-in', 'pit-victory', 'pit-specials', 'npc-load', 'sound-channel'].map(name => join(root, `shared/${name}.ts`)),
+  entryPoints: ['scrap-fight', 'pit-boss', 'pit-show', 'pit-queue', 'pit-audience', 'stand-in', 'pit-victory', 'pit-specials', 'npc-load', 'sound-channel', 'queue-room'].map(name => join(root, `shared/${name}.ts`)),
   bundle: true, format: 'esm', platform: 'neutral', outdir: out, outExtension: { '.js': '.mjs' }, logLevel: 'silent'
 })
 const rules = await import(pathToFileURL(join(out, 'scrap-fight.mjs')).href)
@@ -23,6 +23,8 @@ const victory = await import(pathToFileURL(join(out, 'pit-victory.mjs')).href)
 const specials = await import(pathToFileURL(join(out, 'pit-specials.mjs')).href)
 const npcLoad = await import(pathToFileURL(join(out, 'npc-load.mjs')).href)
 const channels = await import(pathToFileURL(join(out, 'sound-channel.mjs')).href)
+const room = await import(pathToFileURL(join(out, 'queue-room.mjs')).href)
+const { bundleQueueRoom } = await import(pathToFileURL(join(root, 'scripts/bundle-queue-room.mjs')).href)
 
 const round = phase => boss.landlordTiming(phase)
 const fresh = (phase = 0) => rules.emptyScrapFight(0, 5, round(phase), 0, 2)
@@ -916,4 +918,30 @@ test('the crowd dresses after the driver, the song sets the length of the ending
   assert.ok(props.includes('overStreet ? deckY - thickness - .4 - STREET.clearTopY'), 'hanging rocks stay above the street')
   const ui = readFileSync(join(root, 'src/ui.tsx'), 'utf8')
   assert.ok(ui.includes('const width = Math.max(screenWidth, Math.round(screenHeight * 16 / 9))'), 'the arrival card fills the screen')
+})
+
+test('the queue lives on the data server: one fighter, the rest wait, and a silent player drops out', async () => {
+  let r = room.emptyQueueRoom()
+  r = room.syncQueueRoom(r, 'a', 'Ann', { kind: 'join' }, 1_000).room
+  r = room.syncQueueRoom(r, 'b', 'Bo', { kind: 'join' }, 1_200).room
+  r = room.syncQueueRoom(r, 'c', 'Cy', { kind: 'join' }, 1_400).room
+  assert.equal(r.queue.active.id, 'a')
+  assert.ok(r.queue.active.fighting)
+  assert.deepEqual(r.queue.waiting.map(guest => guest.id), ['b', 'c'])
+  const quiet = room.syncQueueRoom(r, 'b', 'Bo', null, 1_500)
+  assert.equal(quiet.changed, false, 'a fresh poll writes nothing')
+  r = room.syncQueueRoom(r, 'b', 'Bo', null, 1_000 + room.QUEUE_PEER_MS + 50).room
+  r = room.syncQueueRoom(r, 'c', 'Cy', null, 1_000 + room.QUEUE_PEER_MS + 60).room
+  assert.notEqual(r.queue.active?.id, 'a', 'the fighter who went silent loses the ring')
+  assert.equal(room.parseQueueAction({ kind: 'start', turn: 1, used: 0 }).kind, 'start')
+  assert.equal(room.parseQueueAction({ kind: 'end', turn: 1, used: 1, outcome: 'nope' }), null)
+  const fresh = await bundleQueueRoom()
+  assert.equal(readFileSync(join(root, 'supabase/functions/fight-night-queue/queue-room.js'), 'utf8'), fresh,
+    'the server runs the same queue rules as the game: run node scripts/bundle-queue-room.mjs')
+  const fn = readFileSync(join(root, 'supabase/functions/fight-night-queue/index.ts'), 'utf8')
+  const client = readFileSync(join(root, 'src/queue.ts'), 'utf8')
+  const path = fn.match(/const FUNCTION_PATH = '([^']+)'/)[1]
+  assert.ok(client.includes(`const SERVER = 'https://data.swissverse.org${path}'`), 'the game calls the path the server signs')
+  assert.ok(client.includes('pollServer(now)') && client.includes('if (serverLive(now)) {'), 'the server queue comes first')
+  assert.ok(client.includes('if (host === local && isQueueReady() && state.active'), 'peer-to-peer stays as the fallback')
 })

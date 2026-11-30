@@ -1,4 +1,5 @@
 export const PIT_ATTEMPTS = 1
+export const PIT_SOLO_ONLY = true
 export const SOLO_ATTEMPTS = 100_000
 export const READY_MS = 10_000
 const REMATCH_WAIT_MS = 2_600

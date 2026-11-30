@@ -1,7 +1,7 @@
 import { AvatarBase, engine, PlayerIdentityData } from '@dcl/sdk/ecs'
 import { MessageBus } from '@dcl/sdk/message-bus'
 import { signedFetch } from '~system/SignedFetch'
-import { applyQueueAction, emptyQueue, pitTurnExpired, removeUnavailable, type PitQueue, type QueueAction } from '@shared/pit-queue'
+import { applyQueueAction, emptyQueue, PIT_SOLO_ONLY, pitTurnExpired, removeUnavailable, type PitQueue, type QueueAction } from '@shared/pit-queue'
 import { parseQueueAction, validQueue } from '@shared/queue-room'
 
 const HELLO = 'pit-queue/hello'
@@ -133,6 +133,10 @@ function tick(): void {
     joinedAt = now
     readyAt = now + SETTLE_MS
   }
+  if (PIT_SOLO_ONLY) {
+    if (state.active && pitTurnExpired(state.active, now)) state = removeUnavailable(state, new Set([local]), now)
+    return
+  }
   peers.set(local, { name: localName, seenAt: now, joinedAt })
   for (const [id, peer] of peers) if (now - peer.seenAt > PEER_MS) peers.delete(id)
   const [elected] = [...peers].sort(([a, first], [b, second]) =>
@@ -171,6 +175,10 @@ function tick(): void {
 }
 
 export function startQueue(): void {
+  if (PIT_SOLO_ONLY) {
+    engine.addSystem(tick)
+    return
+  }
   bus.on(HELLO, (value, sender) => {
     if (!isId(sender) || !value || typeof value !== 'object' || !isWhole(value.joinedAt)) return
     peers.set(normalize(sender), { name: cleanName(value.name), seenAt: Date.now(), joinedAt: value.joinedAt })
@@ -193,6 +201,7 @@ export function startQueue(): void {
 }
 
 export function isQueueReady(): boolean {
+  if (PIT_SOLO_ONLY) return !!local
   const now = Date.now()
   if (serverMode(now)) return !!local && serverFresh(now)
   return !!local && Date.now() >= readyAt && stateHost === host
@@ -212,6 +221,10 @@ export function localQueueId(): string {
 
 export function queueAction(action: QueueAction): void {
   if (!local) return
+  if (PIT_SOLO_ONLY) {
+    state = applyQueueAction(state, { id: local, name: localName }, action, Date.now())
+    return
+  }
   if (action.kind === 'start' && pending?.kind === 'start' && pending.turn === action.turn && pending.used === action.used) return
   pending = action
   pendingUntil = Date.now() + 2 * PEER_MS

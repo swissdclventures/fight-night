@@ -1064,3 +1064,17 @@ test('watchers see the fighter where the fighter is, in a fighting stance betwee
   assert.ok(spectate.includes('const payload = { key, frame, me,'))
   assert.ok(readFileSync(join(root, 'src/bout.ts'), 'utf8').includes('watchedFighterSpot(turn)'))
 })
+
+test('every visitor fights their own Landlord: no shared queue, nothing sent between players', () => {
+  assert.equal(queue.PIT_SOLO_ONLY, true)
+  const client = readFileSync(join(root, 'src/queue.ts'), 'utf8')
+  assert.ok(/if \(PIT_SOLO_ONLY\) \{\s+state = applyQueueAction\(state, \{ id: local, name: localName \}, action, Date\.now\(\)\)/.test(client))
+  assert.ok(/if \(PIT_SOLO_ONLY\) \{\s+engine\.addSystem\(tick\)\s+return/.test(client), 'no messages between players')
+  assert.ok(readFileSync(join(root, 'src/relay.ts'), 'utf8').includes('if (started || PIT_SOLO_ONLY) return'))
+  const spectate = readFileSync(join(root, 'src/spectate.ts'), 'utf8')
+  assert.equal(spectate.split('if (PIT_SOLO_ONLY) return').length - 1, 2)
+  let solo = queue.applyQueueAction(queue.emptyQueue(), { id: 'me', name: 'Me' }, { kind: 'join' }, 1_000)
+  assert.ok(solo.active.fighting && solo.active.entry === 'solo', 'FIGHT starts at once')
+  solo = queue.applyQueueAction(solo, { id: 'me', name: 'Me' }, { kind: 'end', turn: solo.active.number, used: 1, outcome: 'won' }, 60_000)
+  assert.ok(solo.active && !solo.active.fighting && solo.active.expiresAt === null, 'and can go again')
+})

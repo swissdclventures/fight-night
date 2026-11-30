@@ -1,5 +1,5 @@
 import { MessageBus } from '@dcl/sdk/message-bus'
-import type { PitTurn } from '@shared/pit-queue'
+import { PIT_SOLO_ONLY, type PitTurn } from '@shared/pit-queue'
 import type { DrinkOffer } from '@shared/pit-arcade'
 import { LAST_RESORT_SHOTS, type LastResortFrame } from '@shared/pit-last-resort'
 import { VICTORY_DURATION_MS, type VictoryFrame } from '@shared/pit-victory'
@@ -147,6 +147,7 @@ function tickPlayback(): void {
 }
 
 export function startSpectating(): void {
+  if (PIT_SOLO_ONLY) return
   bus.on(CHANNEL, hearFight)
   relayOn(CHANNEL, hearFight)
   engine.addSystem(tickPlayback)
@@ -157,6 +158,7 @@ export function broadcastFight(
   moment?: CrowdMoment, victory?: VictoryFrame | null, fightStats?: FightStats, hook?: HookCue | null,
   showEvents: readonly ShowEvent[] = [], who?: 'player' | 'boss'
 ): void {
+  if (PIT_SOLO_ONLY) return
   const key = attemptKey(turn)
   if (outgoingKey !== key) {
     outgoingKey = key

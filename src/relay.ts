@@ -1,4 +1,5 @@
 import { engine } from '@dcl/sdk/ecs'
+import { PIT_SOLO_ONLY } from '@shared/pit-queue'
 import { localQueueId, queueView } from './queue'
 
 const RELAY = 'https://data.swissverse.org/functions/v1/fight-night-queue/relay'
@@ -77,7 +78,7 @@ function read(now: number): void {
 }
 
 function start(): void {
-  if (started) return
+  if (started || PIT_SOLO_ONLY) return
   started = true
   engine.addSystem(() => {
     const now = Date.now()

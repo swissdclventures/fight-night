@@ -9,7 +9,7 @@ Play it in Decentraland at `fightnight.dcl.eth`: <https://decentraland.org/jump/
 ## How to play
 
 1. A short night drive plays when you arrive. **SKIP** (`E` on desktop) ends it.
-2. Press **FIGHT** (click or `E`). If someone is already fighting, you join the queue and watch.
+2. Press **FIGHT** (click or `E`). The fight starts at once: every visitor gets their own Landlord, so there is no queue.
 3. **Block** his punches, the big swing too. Every block opens a short counter window: hit him then, or when he drops his hands.
 4. **Pick the strike for the distance**: heavy up close, punch in the middle, kick from further out.
 5. **Knock him down twice, then finish him** before the three-minute clock runs out.
@@ -52,9 +52,7 @@ A loss ends with one tip, chosen from how you were beaten. Walking off the islan
 ## Ringside
 
 - A **burger** restores health and an **energy drink** refills stamina. They land on the floor when you are low, a few times per bout.
-- One visitor fights at a time. The others wait in the queue and watch, and the circle stays closed to them until the fight ends. If others are waiting, the fighter goes to the back of the line after the bout; if nobody is, they can fight again at once. When your turn comes, step into the circle within ten seconds.
-- **Watching.** Spectators see the whole fight: every punch, block, hit and knockdown, with ringside calls under the scoreboard. Desktop watchers keep a free camera; touch watchers get a side view of the circle.
-- **The crowd.** While you watch, cheer the fight on with **CHEER**, **BOO**, **APPLAUD** and **CELEBRATE** (keys `1` to `4`, or the on-screen buttons). Each reaction shows above the one who made it. When two visitors react together the whole crowd joins in.
+- Every visitor fights their own Landlord. Other visitors on the island are in their own fight; you see them, not their Landlord.
 - The sound menu turns the crowd, the music and the sound effects on or off and replays the intro.
 
 ## Leaderboard

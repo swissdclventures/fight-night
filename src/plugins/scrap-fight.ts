@@ -74,7 +74,7 @@ import {
 import { scrapHookSide, scrapMove, scrapMoveInRange, SCRAP_HOOK_CUE_MS, type ScrapHookSide, type ScrapMoveKind } from "@shared/scrap-moves";
 import type { ScrapConfig } from "@shared/scrap-contract";
 import type { ScrapSession } from "@shared/scrap-session";
-import { PIT_CHAIN_MS, PIT_DRINK_MS, PIT_SWALLOW_MS, sipPitDrink, type DrinkOffer, type PitDrink } from "@shared/pit-arcade";
+import { PIT_CHAIN_MS, PIT_DRINK_MS, PIT_PICKUP_SOUNDS, PIT_SWALLOW_MS, sipPitDrink, type DrinkOffer, type PitDrink } from "@shared/pit-arcade";
 import { keepEyeOutsideLandlord, LANDLORD_ARRIVAL_GAP_M, LANDLORD_BODY_RADIUS_M } from "@shared/pit-close-range";
 import { LAST_RESORT_HANDOFF_MS, RESORT_AIM_EMOTE, resortResultText } from "@shared/pit-last-resort";
 import { scrapSkillTuning } from "@shared/scrap-skill";
@@ -656,8 +656,9 @@ export function requestScrapDrink(expected: DrinkOffer | null = offer): void {
   pushFx({ kind: "drank", drink: kind });
   pendingPunch = null;
   resetChain();
-  playCue("sounds/pit/item-grab.mp3", .9);
-  playDrinkSound(kind === "burger" ? "sounds/pit/eat-burger.mp3" : "sounds/pit/drink-energy.mp3", .95);
+  const sounds = PIT_PICKUP_SOUNDS[kind];
+  if (sounds.grab) playCue(sounds.grab, .9);
+  playDrinkSound(sounds.consume, 1);
 }
 
 function tickDrink(now: number): void {
@@ -1129,7 +1130,7 @@ function ensureRig(): FightRig {
   Transform.create(dmgText, { position: Vector3.create(0, HEAD_Y, 0), scale: HIDDEN });
   TextShape.create(dmgText, {
     text: "",
-    fontSize: 3,
+    fontSize: 4.6,
     textColor: Color4.White(),
     outlineColor: Color4.Black(),
     outlineWidth: 0.28,

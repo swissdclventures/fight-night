@@ -9,6 +9,11 @@ export const PIT_DRINKS = {
 } as const
 
 export type PitDrink = keyof typeof PIT_DRINKS
+
+export const PIT_PICKUP_SOUNDS: Readonly<Record<PitDrink, { grab: string | null; consume: string }>> = {
+  burger: { grab: null, consume: 'sounds/pit/eat-burger.mp3' },
+  energy: { grab: 'sounds/pit/item-grab.mp3', consume: 'sounds/pit/drink-energy.mp3' }
+}
 export interface DrinkOffer {
   kind: PitDrink
   holder: number

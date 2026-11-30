@@ -721,3 +721,10 @@ test('the lobby puts each key on its own button and the phone hides its native b
   const bout = readFileSync(join(root, 'src/bout.ts'), 'utf8')
   assert.ok(bout.includes('setPhoneFightControls(session !== null)'))
 })
+
+test('each pickup has its own sounds: the burger never fizzes', () => {
+  const arcade = readFileSync(join(root, 'shared/pit-arcade.ts'), 'utf8')
+  assert.match(arcade, /burger: \{ grab: null, consume: 'sounds\/pit\/eat-burger\.mp3' \}/)
+  const fight = readFileSync(join(root, 'src/plugins/scrap-fight.ts'), 'utf8')
+  assert.ok(!fight.includes('sounds/pit/item-grab.mp3') && !fight.includes('sounds/pit/drink-energy.mp3'), 'pickup sounds come from the one table')
+})
